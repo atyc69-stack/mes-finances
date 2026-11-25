@@ -637,14 +637,17 @@ function ptLists(){
   return L;
 }
 function pointCount(){ const L=ptLists(), m0=nowMk(); let n=L.nDeb+L.nCre; const day=Number(todayISO().slice(8)); if((day>=20)&&!cardSettled(m0)) n++; return n; }
+function dckBtn(o,mk){ const on=!!o.debited; return `<button class="avck${on?" ok":""}" data-act="op-deb" data-mk="${mk}" data-id="${o.id}" title="${on?"Débité de mon compte (toucher pour annuler)":"Prélevé sur mon compte"}" aria-label="Prélevé sur mon compte">${ICON.check}</button>`; }
+function cardAllOps(){ const m0=nowMk(), seen=new Set(), l=[]; for(const md of [m0,addM(m0,1)]) if(!cardSettled(md)) for(const o of cycleOps(md)){ if(o.spl&&!o.splOrig) continue; if(seen.has(o.id)) continue; seen.add(o.id); l.push(o); } return l; }
 function ptCardRow(o,btn){ const cs=cardState(o), amt=o.spl?splTotal(o):o.amt;
-  const bd=`<span class="bd ${cs==="saisie"?"g":cs==="bank"?"bl":"gr"}" style="margin-left:0">${cs==="saisie"?"saisie":cs==="bank"?"vu sur mon relevé":"débité"}</span>`;
-  return `<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>${esc(o.label)}</b><small style="white-space:normal">${bd} ${esc(dFr(o.d).slice(0,5))}</small></div><span class="a">${sgn(amt)}</span>${btn&&cs==="saisie"?`<div style="flex-basis:100%;margin:0 0 6px"><button class="ab" data-act="op-bank" data-mk="${mkOf(o.d)}" data-id="${o.id}">Je le vois sur mon relevé</button></div>`:""}</div>`; }
+  const bd=`<span class="bd ${cs==="saisie"?"g":cs==="bank"?"bl":"gr"}" style="margin-left:0">${cs==="saisie"?"saisie":cs==="bank"?"vu sur mon relevé":"débité de mon compte"}</span>`;
+  return `<div class="row" style="flex-wrap:wrap">${btn?dckBtn(o,mkOf(o.d)):""}<div class="t" style="flex:1 1 45%"><b>${esc(o.label)}</b><small style="white-space:normal">${bd} ${esc(dFr(o.d).slice(0,5))}</small></div><span class="a">${sgn(amt)}</span>${btn&&cs==="saisie"?`<div style="flex-basis:100%;margin:0 0 6px 44px"><button class="ab" data-act="op-bank" data-mk="${mkOf(o.d)}" data-id="${o.id}">Je le vois sur mon relevé</button></div>`:""}</div>`; }
 function cardGroupsHtml(list){ if(!list.length) return `<p class="muted" style="font-size:13px;margin:6px 0">Tout est débité.</p>`;
   const mn=m=>mLabel(m).split(" ")[0].toLowerCase(), keys=[...new Set(list.map(cardMk))].sort(), cb=(S().prefs||{}).cardBank||{}; let h="";
   keys.forEach((mk,i)=>{ const items=list.filter(o=>cardMk(o)===mk).sort((a,b)=>b.d.localeCompare(a.d)), tot=r2(items.reduce((a,o)=>a+(o.spl?splTotal(o):o.amt),0)), nb=items.filter(o=>cardState(o)==="bank").length;
+    const nSeen=items.filter(o=>cardState(o)!=="saisie").length, nDeb=items.filter(o=>cardState(o)==="ok").length;
     const per=`achats du 20 ${mn(addM(mk,-1))} au 19 ${mn(mk)}`;
-    if(i===0) h+=`<div style="border-left:3px solid var(--blue);padding-left:10px;margin:10px 0"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>Débit fin ${esc(mn(mk))}</b><span class="a">${sgn(tot)}</span></div><div class="muted" style="font-size:12px">${per}${cb[mk]!=null?` · relevé de la banque : <b>${sgn(cb[mk])}</b>`:""}</div><div style="height:6px;border-radius:5px;background:var(--bg2,#0D1426);margin:8px 0 4px;overflow:hidden"><i style="display:block;height:100%;width:${items.length?Math.round(nb/items.length*100):0}%;background:#7DA2FF"></i></div><div class="muted" style="font-size:12px">${nb} vus sur mon relevé sur ${items.length}</div>${items.map(o=>ptCardRow(o,true)).join("")}<div class="toolbar" style="margin-top:8px"><button class="btn sm pri" data-act="deb-grp" data-mk="${mk}">Le relevé est prélevé sur mon compte</button></div><div class="muted" style="font-size:12px;margin-top:4px">À toucher le jour du prélèvement : ça valide tous ces achats d'un coup.</div></div>`;
+    if(i===0) h+=`<div style="border-left:3px solid var(--blue);padding-left:10px;margin:10px 0"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>Débit fin ${esc(mn(mk))}</b><span class="a">${sgn(tot)}</span></div><div class="muted" style="font-size:12px">${per}</div><div style="font-size:12.5px;margin-top:4px">${cb[mk]!=null?`Relevé de ta banque : <b>${sgn(cb[mk])}</b>`:`<span class="muted">Montant de ta banque non saisi</span>`} <button class="btn sm" style="height:26px;padding:0 9px;font-size:11.5px" data-act="av-card" data-mk="${mk}">${cb[mk]!=null?"Modifier":"Saisir"}</button></div>${state.avCard===mk?`<form class="avbox toolbar" id="avCardForm" data-mk="${mk}"><span class="muted" style="width:100%;font-size:12.5px">Montant que ta banque affiche pour ce relevé (ex. 586,17).</span><input class="in num" id="avcard-amt" inputmode="decimal" style="width:130px" value="${cb[mk]!=null?String(Math.abs(cb[mk])).replace(".",","):""}" aria-label="Montant banque"><button class="btn sm pri" type="submit">Valider</button><button class="btn sm" type="button" data-act="av-card" data-mk="${mk}">Annuler</button></form>`:""}<div style="height:6px;border-radius:5px;background:var(--bg2,#0D1426);margin:8px 0 4px;overflow:hidden"><i style="display:block;height:100%;width:${items.length?Math.round(nSeen/items.length*100):0}%;background:#7DA2FF"></i></div><div class="muted" style="font-size:12px">${nSeen} vus sur mon relevé sur ${items.length} · ${nDeb} prélevés sur mon compte</div>${items.map(o=>ptCardRow(o,true)).join("")}<div class="toolbar" style="margin-top:8px"><button class="btn sm pri" data-act="deb-grp" data-mk="${mk}">Le relevé est prélevé sur mon compte</button></div><div class="muted" style="font-size:12px;margin-top:4px">Coche chaque ligne quand elle est prélevée, ou touche ce bouton le jour du prélèvement pour tout cocher d'un coup.</div></div>`;
     else h+=`<details style="border-left:3px solid #475569;padding-left:10px;margin:10px 0;opacity:.8"><summary style="cursor:pointer;list-style:none"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>Débit fin ${esc(mn(mk))} ▾</b><span class="a">${sgn(tot)}</span></div><div class="muted" style="font-size:12px">${per} · pas encore à pointer</div></summary>${items.map(o=>ptCardRow(o,false)).join("")}</details>`; });
   return h; }
 function ptBuyRow(o,mode){ const mn=m=>mLabel(m).split(" ")[0].toLowerCase(), mk2=mkOf(o.d), cs=cardState(o);
@@ -702,6 +705,15 @@ function splApply(mk,id){
 function splUndo(mk,id){ const o=opsOf(mk).find(x=>x.id===id); if(!o||!o.spl) return; const sib=opsOf(mk).filter(x=>x.spl===o.spl), f=sib.find(x=>x.splOrig)||sib[0], O=f.splOrig||{cat:f.cat,sub:f.sub,grp:null};
   const m={...f,amt:r2(sib.reduce((a,x)=>a+x.amt,0)),cat:O.cat,sub:O.sub}; delete m.spl; delete m.splOrig; if(O.grp) m.grp=O.grp; else delete m.grp; if(m.srcKey&&!f.imported) delete m.srcKey;
   setMonthOps(mk,[...opsOf(mk).filter(x=>x.spl!==o.spl),m]); }
+function splBlock(o,mk,showDate){
+  const sib=splSibs(o).slice().sort((a,b)=>(b.splOrig?1:0)-(a.splOrig?1:0)||a.amt-b.amt), f=sib.find(x=>x.splOrig)||sib[0], tot=splTotal(o), k="s"+o.spl, shut=!!state.opOpen[k], cs=cardState(f);
+  const bdTxt={saisie:"Saisie",bank:"Vu sur mon relevé",ok:"Débitée du compte"}, bdCls={saisie:"g",bank:"bl",ok:"gr"};
+  const cmL=cs?mLabel(cardMk(f)).split(" ")[0].toLowerCase():"";
+  const tagNm=cs?`<br><span class="bd ${bdCls[cs]}" style="margin-left:0">${bdTxt[cs]}</span> <span class="tag nm">${cs==="ok"?"débité":"débit"} fin ${esc(cmL)}</span>`:"";
+  const head=`<div class="row" data-act="op-tog" data-k="${k}" style="cursor:pointer;margin-bottom:0"><div class="t"><b>${esc(f.label)}</b><small style="white-space:normal;overflow:visible;text-overflow:clip">${shut?"▸":"▾"} ${sib.length} lignes, une seule dépense${showDate?" · "+esc(dayLabel(f.d)):""}${tagNm}</small></div><span class="a">${sgn(tot)}</span>${cs&&!cardSettled(cardMk(f))?dckBtn(f,mk):""}</div>`;
+  const body=shut?"":`<div style="margin:0 0 6px 14px;border-left:2px solid var(--line);padding-left:6px">${sib.map(x=>`<div class="row" style="padding-top:5px;padding-bottom:5px"><span class="bar4" style="background:${catColor(x.cat)}"></span><div class="t"><small style="font-size:13px">${esc(catName(x.cat))}${x.sub?" · "+esc(x.sub):""}</small></div><span class="a" style="font-size:14px">${sgn(x.amt)}</span><button class="ibtn" data-act="edit-op" data-mk="${mk}" data-id="${x.id}" aria-label="Modifier">${ICON.edit}</button></div>`).join("")}<div style="padding:4px 0 2px"><button class="btn sm" style="height:26px;padding:0 9px;font-size:11.5px" data-act="spl-undo" data-mk="${mk}" data-id="${f.id}">Annuler la division</button></div></div>`;
+  return head+body; }
+function opsHtml(list,mkf,showDate){ const seen=new Set(); return list.map(o=>{ if(o.spl){ if(seen.has(o.spl)) return ""; seen.add(o.spl); return splBlock(o,mkf(o),showDate); } return opRow(o,mkf(o),showDate); }).join(""); }
 function opRow(o,mk,showDate){
   const k=kindOf(o.cat), key=mk+"|"+o.id, conf=state.confirm===key;
   const tags=(o.fixed?'<span class="tag fix">fixe</span>':"")+(k==="neu"?'<span class="tag neu">neutre</span>':"")+(o.av&&o.av.status==="attente"?'<span class="tag todo">avance en attente</span>':o.av?'<span class="tag okk">avance remboursée</span>':"")+(o.health==="avance"?'<span class="tag todo">avance remboursable</span>':o.health==="rembourse"?'<span class="tag todo">remboursable</span>':o.health==="rembourse_ok"?'<span class="tag okk">remboursé</span>':"")+(o.todoPaie?'<span class="tag todo">à détailler</span>':"");
@@ -718,7 +730,7 @@ function opRow(o,mk,showDate){
   return `<div class="row ${nm?"nextm":""}" ${splUndoRow?'style="flex-wrap:wrap"':""}><span class="bar4" style="background:${catColor(o.cat)}"></span>
    <div class="t"><b>${esc(o.label)}${tags}${splTag}</b><small${tagPro||tagNm?' style="white-space:normal;overflow:visible;text-overflow:clip"':""}>${esc(catName(o.cat))}${o.sub?" · "+esc(o.sub):""}${showDate?" · "+esc(dayLabel(o.d)):""}${o.note?" · "+esc(o.note):""}${tagPro?"<br>"+tagPro:""}${tagNm?(tagPro?" ":"<br>")+tagNm:""}</small></div>
    <span class="a ${cls}" style="${k==="neu"&&!o.pro?"opacity:.55":""}">${sgn(o.amt)}</span>
-   ${conf?`<button class="confirm" data-act="del-op" data-mk="${mk}" data-id="${o.id}">Supprimer ?</button>`:`<button class="ibtn" data-act="edit-op" data-mk="${mk}" data-id="${o.id}" aria-label="Modifier">${ICON.edit}</button><button class="ibtn" data-act="ask" data-key="${key}" aria-label="Supprimer">${ICON.del}</button>${splBtn}`}${splUndoRow}</div>${splitForm(o,mk)}`;
+   ${cs&&!conf&&!cardSettled(cardMk(o))?dckBtn(o,mk):""}${conf?`<button class="confirm" data-act="del-op" data-mk="${mk}" data-id="${o.id}">Supprimer ?</button>`:`<button class="ibtn" data-act="edit-op" data-mk="${mk}" data-id="${o.id}" aria-label="Modifier">${ICON.edit}</button><button class="ibtn" data-act="ask" data-key="${key}" aria-label="Supprimer">${ICON.del}</button>${splBtn}`}${splUndoRow}</div>${splitForm(o,mk)}`;
 }
 function banner(){
   let h="";
@@ -1075,7 +1087,7 @@ function vMesCartes(){
   let h=`<section class="card"><div class="ch"><h2>Mes cartes</h2><span class="s">ce que ta banque va débiter</span></div>`;
   for(const m of l){ const c=cardCycle(m), on=state.cardFilter===m;
     h+=`<div class="mc ${on?"on":""}" data-act="card-cyc" data-mk="${m}"><div><b>En cours carte ${esc(mn(m))}</b><div class="muted" style="font-size:12px">${c.n} achat${c.n>1?"s":""} · débit fin ${esc(mn(m))} · ${c.bank!=null?"selon ta banque":"calculé dans l'appli"}</div></div><span class="num" style="font-size:17px;font-weight:600;white-space:nowrap">${sgn(c.val)}</span></div>`;
-    if(on){ const ops=cycleOps(m); h+=`<div style="margin:4px 0 0 10px;padding-left:8px;border-left:2px solid var(--line)">${ops.length?ops.map(o=>opRow(o,mkOf(o.d),true)).join(""):'<p class="muted" style="font-size:13px">Aucun achat sur ce relevé.</p>'}</div>`; } }
+    if(on){ const ops=cycleOps(m); h+=`<div style="margin:4px 0 0 10px;padding-left:8px;border-left:2px solid var(--line)">${ops.length?opsHtml(ops,o=>mkOf(o.d),true):'<p class="muted" style="font-size:13px">Aucun achat sur ce relevé.</p>'}</div>`; } }
   return h+`</section>`;
 }
 function vPayeForm(){
@@ -1297,11 +1309,12 @@ function vOpsList(mk){
    <label class="muted" style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="f-neu" ${fl.neu?"checked":""}> Mouvements neutres</label></div>
    <p class="muted" style="font-size:12px;margin:0 0 6px"><span style="color:var(--blue)">● En bleu</span> : achats par carte à partir du 20, prélevés sur ton compte à la fin du mois suivant (ils comptent dans le budget du mois suivant).</p>`;
   if(!list.length) h+=`<div class="empty">Aucune opération pour ce filtre.</div>`;
-  else { let cur=""; const seenG=new Set(); h+=list.map(o=>{ let s=""; if(o.d!==cur){cur=o.d; s+=`<div class="day">${esc(dayLabel(o.d))}</div>`;}
+  else { let cur=""; const seenG=new Set(), seenS=new Set(); h+=list.map(o=>{ let s=""; if(o.d!==cur){cur=o.d; s+=`<div class="day">${esc(dayLabel(o.d))}</div>`;}
       if(o.paieOf){ const gk=o.paieOf+"|"+o.d; if(seenG.has(gk)) return ""; seenG.add(gk);
         const mem=list.filter(x=>x.paieOf===o.paieOf&&x.d===o.d).sort((a,b)=>({"Salaire":0,"Primes & commissions":1,"Notes de frais":2}[a.sub]??3)-({"Salaire":0,"Primes & commissions":1,"Notes de frais":2}[b.sub]??3)||b.amt-a.amt);
         const tot=mem.reduce((a,x)=>a+x.amt,0), op=!!state.opOpen[gk];
         return s+`<div class="row" data-act="op-tog" data-k="${esc(gk)}" style="cursor:pointer"><div class="t"><b>Virement Synovo · paie de ${esc(mLabel(o.paieOf).split(" ")[0].toLowerCase())}</b><small>${op?"▾":"▸"} détail en ${mem.length} ligne${mem.length>1?"s":""}</small></div><span class="a ${tot>=0?"pos":""}">${sgn(tot)}</span></div>`+(op?`<div style="margin-left:14px;border-left:2px solid var(--line);padding-left:6px">${mem.map(x=>opRow(x,mk,false)).join("")}</div>`:""); }
+      if(o.spl){ if(seenS.has(o.spl)) return ""; seenS.add(o.spl); return s+splBlock(o,mk,false); }
       return s+opRow(o,mk,false); }).join("");
     if(fl.cat||fl.q||fl.acc) h+=`<p class="muted" style="margin:10px 0 0">Total affiché : <b class="num">${sgn(sum)}</b></p>`; }
   h+=`</section>`;
@@ -1659,9 +1672,9 @@ function vPointer(mk){
   const tAcc=oth.filter(x=>!x.paid).reduce((a,x)=>a+x.amt,0)+cre.filter(x=>!x.paid).reduce((a,x)=>a+x.amt,0)+(lumpOpen?C.val:0);
   let hRel="", hPre="";
   const sec=(t,r)=>`<div class="avh"><b>${t}</b><span>${r||""}</span></div>`;
-  const L=ptLists(), cardTodo=[...L.vu,...L.deb].sort((a,b)=>b.d.localeCompare(a.d));
+  const L=ptLists(), cardTodo=cardAllOps().sort((a,b)=>b.d.localeCompare(a.d));
   let h=`<section class="card av"><div class="ch"><h2>Prélèvements à pointer</h2><span class="s">${L.nDeb} à confirmer</span></div><p class="muted" style="font-size:12.5px;margin:0 0 4px">Quand un prélèvement (loyer, électricité, crédit…) est passé sur ta banque, touche son ✓ : il est enregistré et ton solde du compte courant baisse du montant. Les achats par carte, eux, se pointent plus bas.</p>`;
-  const cardHtml=sec("Achats par carte",cardTodo.length+" à confirmer")+cardGroupsHtml(cardTodo);
+  const cardHtml=sec("Achats par carte",cardTodo.filter(o=>cardState(o)!=="ok").length+" à cocher")+cardGroupsHtml(cardTodo);
   hRel+=vRecoBox(mk);
   hPre+=`<div class="avs"><span>SUR MON COMPTE</span><span class="num">${eur0(-tAcc)}</span></div>`;
   hPre+=mainOth.sort((a,b)=>(a.paid-b.paid)||a.date.localeCompare(b.date)).map(x=>row(x,mk)).join("");
@@ -1691,7 +1704,7 @@ function vPointer(mk){
   const rec=[]; for(const m of allMonths()) for(const o of opsOf(m)){ if(o.pro&&o.pro.status==="attente") rec.push({o,m,k:"ndf"}); else if(o.av&&o.av.status==="attente") rec.push({o,m,k:"av"}); else if(o.health==="avance") rec.push({o,m,k:"san"}); }
   const recTot=rec.reduce((a,e)=>a+(e.k==="ndf"?Number(e.o.pro.remb||-e.o.amt):e.k==="av"?Number(e.o.av.remb):r2(-e.o.amt-hrGot(e.o))),0);
   const credH=L.creRec.map(x=>ptRecRow(x,mk,"Reçu")).join(""); const recH=credH+(rec.length?rec.map(e=>`<div class="row"><div class="t"><b>${esc(e.o.label)}</b><small>${esc(dFr(e.o.d))} · ${e.k==="ndf"?"note de frais, attendue sur la paie "+esc(deM(e.o.pro.paie,true)):e.k==="av"?"avance"+(e.o.av.partial?", remboursement partiel":""):"avance, remboursée par CPAM et mutuelle"}</small></div><span class="a pos" style="white-space:nowrap">${e.k==="ndf"?`<input class="in num" style="display:inline;width:84px;height:30px;padding:0 6px;text-align:right" inputmode="decimal" data-ndfremb="${e.o.id}" data-mk="${e.m}" value="${String(Number(e.o.pro.remb||-e.o.amt)).replace(".",",")}" aria-label="Montant remboursé"> €`:eur(e.k==="av"?Number(e.o.av.remb):-e.o.amt)}</span><button class="ab" data-act="${e.k==="ndf"?"ndf-recu":e.k==="av"?"av-recu":"health-ok"}" data-mk="${e.m}" data-id="${e.o.id}">C'est reçu</button></div>`).join(""):(credH?"":`<p class="muted" style="font-size:13px;margin:6px 0">Rien à recevoir.</p>`));
-  return h+sec("Prélèvements à venir",(mainOth.filter(x=>!x.paid).length+(cre.length&&!creAll?1:0))+" à pointer")+`<div class="avleg"><span><i></i>pas encore passé</span><span><i class="o"></i>passé</span></div>`+hPre+cardHtml+sec("Relevés de carte","")+hRel+sec("À recevoir",rec.length?eur(recTot):"")+recH+`<p class="muted" style="font-size:12px;margin:12px 0 0">Comment ça marche : un achat saisi est gris. Quand tu le vois sur ta banque, il devient bleu. Quand le relevé de carte est débité de ton compte, il devient vert.</p></section>`;
+  return h+sec("Prélèvements à venir",(mainOth.filter(x=>!x.paid).length+(cre.length&&!creAll?1:0))+" à pointer")+`<div class="avleg"><span><i></i>pas encore passé</span><span><i class="o"></i>passé</span></div>`+hPre+cardHtml+`<details${state.avCard||state.avDebit||state.reco?" open":""} style="margin:10px 0"><summary class="muted" style="cursor:pointer;font-size:13px;padding:6px 0">Relevés de carte : détails et rapprochement avec ton CSV</summary>`+hRel+`</details>`+sec("À recevoir",rec.length?eur(recTot):"")+recH+`<p class="muted" style="font-size:12px;margin:12px 0 0">Comment ça marche : un achat saisi est gris. Quand tu le vois sur ta banque, il devient bleu. Quand le relevé de carte est débité de ton compte, il devient vert.</p></section>`;
 }
 const mkNow0=()=>nowMk();
 function grpCatOps(mk,g,x){
@@ -2476,9 +2489,9 @@ document.addEventListener("click",e=>{
     case "hr-close": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ const rem=r2(-o.amt-hrGot(o)); o.health="rembourse_ok"; o.hnet=rem>0?rem:0; Store.saveMonth(t.dataset.mk); state.hrOpen=null; render(); toast("Clos : "+eur(rem)+" restent à ta charge"); } break; }
     case "st-f": state.stF=t.dataset.k; render(); break;
     case "pt-f": state.ptF=t.dataset.k; render(); break;
-    case "op-deb": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ splFlag(o,"debited"); Store.saveMonth(t.dataset.mk); render(); } break; }
+    case "op-deb": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ const was=!!o.debited; for(const x of splSibs(o)){ if(was) delete x.debited; else x.debited=true; } Store.saveMonth(t.dataset.mk); render(); } break; }
     case "vu-all": { for(const e of ptLists().vuRec){ const r=e.x.r, mk=e.m; setMonthOps(mk,[...opsOf(mk),{id:uid(),d:e.x.date,amt:recAmount(r,mk),label:r.label,cat:r.cat,sub:r.sub,acc:r.acc||"cc",fixed:kindOf(r.cat)==="dep",recId:r.id,note:"",card:true,bank:true}]); } for(const o of ptLists().vu){ splFlag(o,"bank"); } for(const m of allMonths()) Store.saveMonth(m); render(); toast("Tout est noté « vu sur mon relevé »"); break; }
-    case "deb-grp": { for(const o of [...ptLists().vu,...ptLists().deb]) if(cardMk(o)===t.dataset.mk) splFlag(o,"debited"); for(const m of allMonths()) Store.saveMonth(m); render(); toast("Achats validés comme débités"); break; }
+    case "deb-grp": { for(const o of cardAllOps()) if(cardMk(o)===t.dataset.mk) splFlag(o,"debited"); for(const m of allMonths()) Store.saveMonth(m); render(); toast("Achats validés comme débités"); break; }
     case "deb-all": { for(const o of ptLists().deb){ splFlag(o,"debited"); } for(const m of allMonths()) Store.saveMonth(m); render(); toast("Tout est noté « débité »"); break; }
     case "op-tog": state.opOpen[t.dataset.k]=!state.opOpen[t.dataset.k]; render(); break;
     case "op-kind": state.filter.kind=t.dataset.k; render(); break;
