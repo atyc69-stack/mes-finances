@@ -418,10 +418,12 @@ function recStatus(mk,budget){
   const ops=budget?budgetOps(mk):opsOf(mk);
   for(const r of (S().recurring||[])){
     const late=budget&&((kindOf(r.cat)==="rev"&&(r.day||1)>=25)||(r.card&&kindOf(r.cat)!=="rev"&&(r.day||1)>=20));   // salaire de fin de mois : il finance le mois suivant
-    const cardDep=r.card&&kindOf(r.cat)!=="rev", effDay=m=>{ const v=r.mv&&r.mv[m]; return v?Number(v.slice(8)):(r.day||1); };
+    const cardDep=r.card&&kindOf(r.cat)!=="rev", mvOf=m=>r.mv&&r.mv[m], crossOf=m=>{ const v=mvOf(m); return (v&&v.slice(0,7)!==m)?v:null; }, effDay=m=>{ const v=mvOf(m); return (v&&!crossOf(m))?Number(v.slice(8)):(r.day||1); },
+      tmOf=v=>{ const dd=Number(v.slice(8)), mm0=v.slice(0,7); return (budget&&((cardDep&&dd>=20)||(kindOf(r.cat)==="rev"&&dd>=25)))?addM(mm0,1):mm0; };   // mois de budget d'une date (décalage vers un autre mois compris)
     const rms=(budget&&cardDep)?[...(effDay(addM(mk,-1))>=20?[addM(mk,-1)]:[]),...(effDay(mk)<20?[mk]:[])]:[late?addM(mk,-1):mk];   // carte : achat à partir du 20 = débité le mois suivant, donc budget du mois suivant (date décalée comprise)
-    for(const rm of rms){
-    if(!recActive(r,(r.once&&(late||cardDep))?rm:mk)) continue;   // dépense unique par carte débitée le mois suivant : comptée au budget du mois suivant
+    const rmsAll=[...rms.filter(m=>!crossOf(m)),...Object.keys(r.mv||{}).filter(m=>crossOf(m)&&tmOf(crossOf(m))===mk)];
+    for(const rm of rmsAll){
+    if(!recActive(r,crossOf(rm)?rm:((r.once&&(late||cardDep))?rm:mk))) continue;   // dépense unique par carte débitée le mois suivant : comptée au budget du mois suivant
     const amt=recAmount(r,rm);
     const tol=Math.max(2,Math.abs(amt)*0.12);
     const rx=r.match?new RegExp(r.match,"i"):null;
@@ -430,6 +432,7 @@ function recStatus(mk,budget){
     // paie : si le salaire du mois est arrivé (paye saisie ou bulletin déposé), la rentrée prévue est réglée, quel que soit le montant
     const mm=m||((kindOf(r.cat)==="rev"&&r.sub==="Salaire"&&(r.day||1)>=25)?ops.find(o=>!used.has(o.id)&&o.amt>0&&o.cat==="rev"&&o.sub==="Salaire"&&(o.paieOf||o.todoPaie||Number(o.d.slice(8))>=25)):null);
     if(mm) used.add(mm.id);
+    if(!mm&&r.skip&&r.skip[rm]) continue;   // occurrence retirée à la main (ce mois-là seulement)
     if(!mm&&r.stopped&&mk<nowMk()) continue;   // abonnement arrêté : plus aucun prélèvement attendu dans les mois passés
     out.push({r,amt,paid:!!mm,op:mm,moved:!!(r.mv&&r.mv[rm]),n:(r.inst&&r.start)?mDiff(r.start,rm)+1:0,date:(r.mv&&r.mv[rm])||(rm+"-"+pad(Math.min(r.day||1,lastDay(rm))))});
     }
@@ -656,7 +659,7 @@ function ptBuyRow(o,mode){ const mn=m=>mLabel(m).split(" ")[0].toLowerCase(), mk
   return `<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>${esc(o.label)}</b><small style="white-space:normal">${bd} ${esc(dFr(o.d).slice(0,5))} · débit fin ${esc(mn(cardMk(o)))}</small></div><span class="a">${sgn(o.spl?splTotal(o):o.amt)}</span><div style="flex-basis:100%;margin:0 0 6px">${btn}</div></div>`; }
 function mvBox(rid,m,date){ const key=rid+"|"+m; const [y,mo]=m.split("-").map(Number); const last=pad(lastDay(m));
   if(state.mvKey!==key) return `<button class="ab" data-act="mv-open" data-rid="${rid}" data-mk="${m}" style="margin-left:6px">Décaler</button>`;
-  return `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:12.5px">Nouvelle date</span><input class="in" type="date" id="mv-d" value="${date}" ${(S().recurring.find(r=>r.id===rid)||{}).once?"":`min="${m}-01" max="${m}-${last}"`} style="width:auto"><button class="ab" data-act="mv-ok" data-rid="${rid}" data-mk="${m}">OK</button><button class="ab" data-act="mv-cancel">Annuler</button>${""}</div>`; }
+  return `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:12.5px">Nouvelle date</span><input class="in" type="date" id="mv-d" value="${date}"  style="width:auto"><button class="ab" data-act="mv-ok" data-rid="${rid}" data-mk="${m}">OK</button><button class="ab" data-act="mv-cancel">Annuler</button>${""}</div>`; }
 function ptRecRow(x,m,lab){ const mn=mm=>mLabel(mm).split(" ")[0].toLowerCase();
   return `<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>${esc(x.r.label)}${instTag(x)}</b><small>${x.moved?"décalé au":"prévu le"} ${Number(x.date.slice(8))} ${esc(mn(m))} · ${esc(catName(x.r.cat))}</small></div><span class="a ${x.amt>0?"pos":""}">${sgn(x.amt)}</span><div style="flex-basis:100%;margin:0 0 6px"><button class="ab" data-act="rec-pay" data-rid="${x.r.id}" data-mk="${m}">${lab}</button>${mvBox(x.r.id,m,x.date)}</div></div>`; }
 function vPtList(k){
@@ -1710,7 +1713,7 @@ const mkNow0=()=>nowMk();
 function grpCatOps(mk,g,x){
   const ops=budgetOps(mk).filter(o=>kindOf(o.cat)==="dep"&&plafKeyOf(o.cat,o.sub)===x.key).sort((a,b)=>b.d.localeCompare(a.d));
   let h=`<div style="margin:8px 0 4px;padding:6px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.02)">`;
-  h+=x.todo.map(t=>`<div class="row" style="padding:7px 0"><div class="t"><b style="font-weight:500;font-size:13px">${esc(t.r.label)}</b><small><span style="color:var(--amber)">prévu le ${esc(dFr(t.date))}</span> · ${esc(t.r.sub||"")}</small></div><span class="a" style="font-size:13px">${sgn(t.amt)}</span></div>`).join("");
+  h+=x.todo.map(t=>`<div class="row" style="padding:7px 0;flex-wrap:wrap"><div class="t"><b style="font-weight:500;font-size:13px">${esc(t.r.label)}</b><small><span style="color:var(--amber)">${t.moved?"décalé au":"prévu le"} ${esc(dFr(t.date))}</span> · ${esc(t.r.sub||"")}</small></div><span class="a" style="font-size:13px">${sgn(t.amt)}</span><div style="flex-basis:100%;margin:2px 0 2px">${mvBox(t.r.id,t.date.slice(0,7),t.date)}${state.skipAsk===t.r.id+"|"+t.date.slice(0,7)?`<button class="confirm" data-act="rec-skip-ok" data-rid="${t.r.id}" data-mk="${t.date.slice(0,7)}">Supprimer ce prévu ?</button><button class="ab" data-act="rec-skip-no" style="margin-left:6px">Non</button>`:`<button class="ab" data-act="rec-skip" data-rid="${t.r.id}" data-mk="${t.date.slice(0,7)}" style="margin-left:6px">Supprimer</button>`}</div></div>`).join("");
   h+=ops.length?ops.map(o=>{ const note=(o.note&&o.note!=="Saisie vocale")?o.note:"";
     return `<div class="row" style="padding:7px 0"><div class="t"><b style="font-weight:500;font-size:13px">${esc(o.label)}${o.card?'<span class="tag">CB</span>':""}${o.fixed?'<span class="tag fix">fixe</span>':""}</b><small>${esc(dFr(o.d))} · ${esc(o.sub||"")}</small>${note?`<small style="color:var(--ink);opacity:.85;font-style:italic;white-space:normal;overflow:visible;text-overflow:clip">💬 ${esc(note)}</small>`:""}</div><span class="a ${o.amt>0?"pos":""}" style="font-size:13px">${sgn(o.amt)}</span><button class="ibtn" data-act="edit-op" data-id="${o.id}" data-mk="${mkOf(o.d)}" aria-label="Modifier ou commenter" title="Modifier / ajouter un commentaire">${ICON.edit}</button></div>`; }).join("")
    :(x.todo.length?"":`<p class="muted" style="font-size:13px;margin:6px 0">Aucune opération ce mois-ci.</p>`);
@@ -2521,15 +2524,18 @@ document.addEventListener("click",e=>{
     case "rec-amt": state.recAmt={rid:t.dataset.rid,mk:t.dataset.mk}; render(); setTimeout(()=>{ const i=$("#ra-amt"); if(i){ i.focus(); i.select(); } },50); break;
     case "rec-amt-no": state.recAmt=null; render(); break;
     case "inst-edit": state.editRec=t.dataset.id; state.budSeg="rec"; go("budget"); break;
+    case "rec-skip": state.skipAsk=t.dataset.rid+"|"+t.dataset.mk; render(); break;
+    case "rec-skip-no": state.skipAsk=null; render(); break;
+    case "rec-skip-ok": { const r=S().recurring.find(x=>x.id===t.dataset.rid); if(r){ r.skip=Object.assign({},r.skip,{[t.dataset.mk]:true}); saveSettings(); } state.skipAsk=null; render(); toast("Prévu supprimé pour "+mLabel(t.dataset.mk).split(" ")[0].toLowerCase()+" seulement"); break; }
     case "mv-open": state.mvKey=t.dataset.rid+"|"+t.dataset.mk; render(); break;
     case "mv-cancel": state.mvKey=null; render(); break;
     case "mv-ok": { const r=S().recurring.find(x=>x.id===t.dataset.rid); const mk=t.dataset.mk; const d=($("#mv-d")||{}).value; if(!r||!d){ toast("Choisis une date"); break; }
-      if(d.slice(0,7)!==mk){ if(r.once){ r.once=d.slice(0,7); r.day=Number(d.slice(8)); if(r.mv) delete r.mv[mk]; if(r.mv&&!Object.keys(r.mv).length) delete r.mv; state.mvKey=null; saveSettings(); render(); toast("Reporté au "+Number(d.slice(8))+"/"+d.slice(5,7)); break; } toast("Choisis une date dans le même mois"); break; }
+      if(d.slice(0,7)!==mk&&r.once){ { r.once=d.slice(0,7); r.day=Number(d.slice(8)); if(r.mv) delete r.mv[mk]; if(r.mv&&!Object.keys(r.mv).length) delete r.mv; state.mvKey=null; saveSettings(); render(); toast("Reporté au "+Number(d.slice(8))+"/"+d.slice(5,7)); break; } }
       const def=mk+"-"+pad(Math.min(r.day||1,lastDay(mk))); r.mv=r.mv||{}; if(d===def) delete r.mv[mk]; else r.mv[mk]=d; if(!Object.keys(r.mv).length) delete r.mv;
       state.mvKey=null; saveSettings(); render(); toast("Date décalée au "+Number(d.slice(8))+"/"+d.slice(5,7)); break; }
     case "rec-pay": { const r=S().recurring.find(x=>x.id===t.dataset.rid); const mk=t.dataset.mk; if(!r) break;
       const d=(r.mv&&r.mv[mk])||(mk+"-"+pad(Math.min(r.day||1,lastDay(mk))));
-      setMonthOps(mk,[...opsOf(mk),{id:uid(),d,amt:recAmount(r,mk),label:r.label,cat:r.cat,sub:r.sub,acc:r.acc||"cc",fixed:kindOf(r.cat)==="dep",recId:r.id,note:"",card:!!r.card,...(t.dataset.seen?{bank:true}:{})}]); state.avJust[r.id]=true; render(); toast(r.card?"Enregistré sur la carte":"Pointé : débité"); break; }
+      setMonthOps(mkOf(d),[...opsOf(mkOf(d)),{id:uid(),d,amt:recAmount(r,mk),label:r.label,cat:r.cat,sub:r.sub,acc:r.acc||"cc",fixed:kindOf(r.cat)==="dep",recId:r.id,note:"",card:!!r.card,...(t.dataset.seen?{bank:true}:{})}]); state.avJust[r.id]=true; render(); toast(r.card?"Enregistré sur la carte":"Pointé : débité"); break; }
     case "edit-rec": state.editRec=t.dataset.id; render(); window.scrollTo({top:0,behavior:"smooth"}); break;
     case "cancel-rec": state.editRec=null; state.recNew=false; render(); break;
     case "av-eq": { const a=$("#av-amt"), r=$("#av-remb"); if(a&&r){ r.value=a.value; avReste(); } break; }
