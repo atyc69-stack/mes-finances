@@ -770,6 +770,8 @@ function victory(){
   const tiles=(c,fp,fa)=>{ const t=[]; const a=pv?red(c,fp(pv)):null, b=hs.length?red(c,avgOf(fa)):null; if(a>=10) t.push({pc:a,ref:mn(prev)}); if(b>=10) t.push({pc:b,ref:avgLab}); return t; };
   // 1. groupe Non essentiel
   let t=tiles(cur.g.non,x=>x.g.non,x=>x.g.non);
+  if(t.length){ const aP=pv?red(cur.g.non,pv.g.non):null, bP=hs.length?red(cur.g.non,avgOf(x=>x.g.non)):null;   // les deux comparaisons restent affichées, même si l'une est petite
+    t=[...(aP>=1?[{pc:aP,ref:mn(prev)}]:[]),...(bP>=1?[{pc:bP,ref:avgLab}]:[])]; }
   if(t.length) return {when,detail:pv?eur(cur.g.non)+" dépensés en non essentiel, contre "+eur(pv.g.non)+" en "+mn(prev)+" à la même date.":"",title:Math.max(...t.map(x=>x.pc))>=50?"Tes dépenses non essentielles ont fondu":"Tes dépenses non essentielles baissent",tiles:t};
   // 2. une sous-catégorie non essentielle
   let best=null; for(const k of new Set(hs.flatMap(x=>Object.keys(x.sub)))){ const av=avgOf(x=>x.sub[k]||0); if(av<40) continue; const r=red(cur.sub[k]||0,av); if(r>=20&&(!best||r>best.r)) best={k,r}; }
