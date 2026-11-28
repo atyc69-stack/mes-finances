@@ -377,7 +377,7 @@ const isLateSalary=o=>((o.cat==="rev"&&(o.sub==="Salaire"||o.sub==="Primes & com
 const isCardLate=o=>!!o.card&&o.amt<0&&Number(o.d.slice(8))>=20&&!isLateSalary(o);   // carte différée : à partir du 20, débité le mois suivant
 const shiftNext=o=>isLateSalary(o)||isCardLate(o);
 function budgetOps(mk){ // mois budgétaire : paie du mois précédent + achats carte débités ce mois-ci
-  return opsOf(mk).filter(o=>!shiftNext(o)).concat(opsOf(addM(mk,-1)).filter(shiftNext)).filter(o=>o.health!=="avance").map(o=>(o.hnet!=null&&o.health==="rembourse_ok")?Object.assign({},o,{amt:-o.hnet}):o); // avance remboursable : neutre tant que non remboursée ; une fois close, seul le reste à charge compte
+  return opsOf(mk).filter(o=>!shiftNext(o)).concat(opsOf(addM(mk,-1)).filter(shiftNext)).filter(o=>o.health!=="avance"&&!o.hors).map(o=>(o.hnet!=null&&o.health==="rembourse_ok")?Object.assign({},o,{amt:-o.hnet}):o); // avance remboursable : neutre tant que non remboursée ; une fois close, seul le reste à charge compte
 }
 function totals(mk){
   const r={rev:0,dep:0,quot:0,fix:0,creRemb:0,creEmp:0,epa:0,byCat:{},bySub:{},quotByCat:{},quotBySub:{}};
@@ -729,7 +729,7 @@ function epaDetail(mk){
    +`</details>`; }
 function opRow(o,mk,showDate){
   const k=kindOf(o.cat), key=mk+"|"+o.id, conf=state.confirm===key;
-  const tags=(o.fixed?'<span class="tag fix">fixe</span>':"")+(k==="neu"?'<span class="tag neu">neutre</span>':"")+(o.av&&o.av.status==="attente"?'<span class="tag todo">avance en attente</span>':o.av?'<span class="tag okk">avance remboursée</span>':"")+(o.health==="avance"?'<span class="tag todo">avance remboursable</span>':o.health==="rembourse"?'<span class="tag todo">remboursable</span>':o.health==="rembourse_ok"?'<span class="tag okk">remboursé</span>':"")+(o.todoPaie?'<span class="tag todo">à détailler</span>':"");
+  const tags=(o.fixed?'<span class="tag fix">fixe</span>':"")+(k==="neu"?'<span class="tag neu">neutre</span>':o.hors?'<span class="tag neu">hors budget</span>':"")+(o.av&&o.av.status==="attente"?'<span class="tag todo">avance en attente</span>':o.av?'<span class="tag okk">avance remboursée</span>':"")+(o.health==="avance"?'<span class="tag todo">avance remboursable</span>':o.health==="rembourse"?'<span class="tag todo">remboursable</span>':o.health==="rembourse_ok"?'<span class="tag okk">remboursé</span>':"")+(o.todoPaie?'<span class="tag todo">à détailler</span>':"");
   const cls=o.amt>0?"pos":"";
   const nm=isCardLate(o), cs=cardState(o);
   const cmL=cs?mLabel(cardMk(o)).split(" ")[0].toLowerCase():"";
@@ -1088,6 +1088,7 @@ function vOpsSaisir(){
    <div class="fld"><label for="o-note">Commentaire</label><input class="in" id="o-note" placeholder="Ex. transport Paris concert Céline Dion" value="${ed?esc(ed.note||""):""}"></div>
    <div class="fld" id="o-health-w" ${cat==="san"?"":"hidden"}><label for="o-health">Remboursement</label><select class="in" id="o-health"><option value="">Non remboursable</option><option value="avance" ${ed&&ed.health==="avance"?"selected":""}>Avance remboursable (neutre dans le budget)</option><option value="rembourse" ${ed&&ed.health==="rembourse"?"selected":""}>Remboursable (en attente)</option><option value="rembourse_ok" ${ed&&ed.health==="rembourse_ok"?"selected":""}>Remboursé</option></select></div>
    <div class="fld"><label><input type="checkbox" id="o-card" ${(ed?ed.card:kind==="dep")?"checked":""}> ${kind==="rev"?"Remboursé sur la carte : vient en déduction du débit de fin de mois":"Payé par carte (débit fin de mois)"}</label><label><input type="checkbox" id="o-fixed" ${ed&&ed.fixed?"checked":""}> Charge fixe</label></div>
+   <div class="fld" style="grid-column:1/-1"><label><input type="checkbox" id="o-hors" ${ed&&ed.hors?"checked":""}> Opération neutre : ne pas la compter dans le budget</label><small class="muted" style="display:block;margin:2px 0 0 22px;white-space:normal">Pour un achat payé avec un argent reçu pour ça (ex. ton père t'a viré la somme). L'argent sort bien de ton compte, mais ça ne fausse pas tes pourcentages.</small></div>
    ${!ed&&kind==="dep"?`<div class="fld" style="grid-column:1/-1"><label><input type="checkbox" id="o-inst"> <b>Payer en plusieurs fois</b></label><div id="o-inst-w" hidden style="margin-top:6px"><div class="muted" style="font-size:12px;margin-bottom:6px">Le montant ci-dessus est celui de chaque paiement. La date est celle du premier paiement.</div><label for="o-inst-n" class="muted" style="font-size:12.5px">Nombre de fois</label><input class="in num" id="o-inst-n" type="number" min="2" max="12" value="3" style="max-width:110px"><div id="o-inst-prev"></div></div></div>`:""}
    <div class="toolbar" style="grid-column:1/-1"><button class="btn pri" type="submit">${ed?"Enregistrer":"Ajouter"}</button>${ed?"":`<label class="btn" style="cursor:pointer">📎 Ticket (PDF ou photo)<input type="file" accept="application/pdf,image/*" id="ticketFile" hidden></label><label class="btn" style="cursor:pointer">📷 Scanner<input type="file" accept="image/*" capture="environment" id="scanFile" hidden></label>`}</div>
   </form></section>${state.ticketBusy?`<section class="card"><p class="muted" style="margin:0" id="busyTxt">⏳ ${esc(state.ticketBusy)}</p></section>`:""}${state.ocrDebug?`<section class="card"><div class="ch"><h2>Texte lu sur la photo</h2><button class="btn sm" data-act="ocr-close">Fermer</button></div><p class="muted" style="font-size:12px;margin:0 0 8px">Le total n'a pas été trouvé. Tu peux copier ce texte et me l'envoyer pour que j'améliore la lecture.</p><pre style="white-space:pre-wrap;font-size:11px;max-height:220px;overflow:auto;margin:0 0 8px;color:var(--muted)">${esc(state.ocrDebug)}</pre><button class="btn sm" data-act="ocr-copy">Copier le texte</button></section>`:""}${state.ticket?vTicket():""}`;
@@ -2728,7 +2729,7 @@ document.addEventListener("submit",e=>{
     const d=$("#o-date").value; if(!d){ toast("Indique une date"); return; }
     const cat=$("#o-cat").value, k=kindOf(cat);
     let amt; if(k==="rev"||k==="ent") amt=v; else if(k!=="dep" && $("#o-sign")) amt=v*Number($("#o-sign").value); else amt=-v;
-    const o={id:state.editId||uid(),d,amt,label:$("#o-label").value.trim()||catName(cat),cat,sub:$("#o-sub").value,acc:$("#o-acc").value,note:$("#o-note").value.trim(),fixed:$("#o-fixed").checked,card:$("#o-card").checked&&$("#o-acc").value==="cc"};
+    const o={id:state.editId||uid(),d,amt,label:$("#o-label").value.trim()||catName(cat),cat,sub:$("#o-sub").value,acc:$("#o-acc").value,note:$("#o-note").value.trim(),fixed:$("#o-fixed").checked,card:$("#o-card").checked&&$("#o-acc").value==="cc"}; if($("#o-hors")&&$("#o-hors").checked) o.hors=true;
     if(cat==="san"&&$("#o-health").value) o.health=$("#o-health").value;
     const mk=mkOf(d);
     if(!state.editId&&k==="dep"&&$("#o-inst")&&$("#o-inst").checked){ const n=parseInt($("#o-inst-n").value,10); if(!(n>=2&&n<=12)){ toast("Indique un nombre de fois entre 2 et 12"); return; }
