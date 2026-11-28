@@ -754,7 +754,7 @@ function banner(){
 
 /* ---------- ACCUEIL : le compte courant ---------- */
 function groupUntil(mk,day){ const g={ess:0,non:0,imp:0}, sub={};
-  for(const o of opsOf(mk)){ if(Number(o.d.slice(8))>day||kindOf(o.cat)!=="dep") continue; const gr=groupOf(o.cat,o.sub||""); g[gr]-=o.amt; if(gr==="non"){ const k=o.cat+"/"+(o.sub||""); sub[k]=(sub[k]||0)-o.amt; } }
+  for(const o of opsOf(mk)){ if(o.hors||Number(o.d.slice(8))>day||kindOf(o.cat)!=="dep") continue; const gr=groupOf(o.cat,o.sub||""); g[gr]-=o.amt; if(gr==="non"){ const k=o.cat+"/"+(o.sub||""); sub[k]=(sub[k]||0)-o.amt; } }
   return {g,sub}; }
 function victory(){
   const today=todayISO(), m0=nowMk(); let mk=m0, day=Number(today.slice(8));
@@ -1944,11 +1944,11 @@ function vLeaks(mk){
   const PG=planGroups(mk); const over=[...PG.ess.list,...PG.non.list].filter(x=>x.plaf!=null&&x.spent>x.plaf+0.5);
   if(over.length) items.push({ic:"⚠️",col:"rgba(255,122,107,.14)",t:`${over.length} plafond${over.length>1?"s":""} dépassé${over.length>1?"s":""} ce mois`,p:over.map(x=>catName(x.cat)+" : "+eur0(x.spent)+" pour "+eur0(x.plaf)).join(" · ")});
   // 6. marchands récurrents hors charges fixes (3 derniers mois)
-  const mer={}; for(const m of last3) for(const o of opsOf(m)){ if(o.amt>=0||o.fixed||kindOf(o.cat)!=="dep") continue; const k=o.label.toUpperCase().replace(/[0-9\/]+/g,"").replace(/\s+/g," ").trim().slice(0,22); (mer[k]=mer[k]||{n:0,v:0,months:new Set()}); mer[k].n++; mer[k].v+=o.amt; mer[k].months.add(m); }
+  const mer={}; for(const m of last3) for(const o of opsOf(m)){ if(o.amt>=0||o.fixed||o.hors||kindOf(o.cat)!=="dep") continue; const k=o.label.toUpperCase().replace(/[0-9\/]+/g,"").replace(/\s+/g," ").trim().slice(0,22); (mer[k]=mer[k]||{n:0,v:0,months:new Set()}); mer[k].n++; mer[k].v+=o.amt; mer[k].months.add(m); }
   const topM=Object.entries(mer).sort((a,b)=>a[1].v-b[1].v).slice(0,6);
   if(topM.length) items.push({ic:"🧾",col:"rgba(124,168,255,.14)",t:"Où part le quotidien (3 derniers mois)",p:topM.map(([k,x])=>`${k.toLowerCase()} : ${eur0(-x.v)} en ${x.n} fois`).join(" · ")});
   // 7. petites dépenses
-  const small=opsOf(mk).filter(o=>o.amt<0&&o.amt>-15&&kindOf(o.cat)==="dep"&&!o.fixed);
+  const small=opsOf(mk).filter(o=>o.amt<0&&o.amt>-15&&kindOf(o.cat)==="dep"&&!o.fixed&&!o.hors);
   if(small.length>=5) items.push({ic:"🪙",col:"rgba(255,184,107,.14)",t:`${small.length} petites dépenses de moins de 15 € ce mois`,p:`Total : ${eur(-small.reduce((a,o)=>a+o.amt,0))}. Prises une par une, elles passent inaperçues.`});
   // 8. paiements fractionnés
   const frac=[]; for(const m of last3) for(const o of opsOf(m)) if(/KLARNA|ALMA|COFIDIS|ETALEMENT/i.test(o.label)) frac.push(o);
