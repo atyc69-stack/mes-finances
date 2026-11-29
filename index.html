@@ -1921,15 +1921,16 @@ function gwItems(mk){
     const c=-recAmount(r,mk); if(!(c>0)) continue;
     items.push({k:"rec:"+r.id,label:r.label,cost:c,tag:r.cat==="abo"?"abonnement":"récurrent"}); seen.add(r.id);
   }
-  const by={};
   for(const o of budgetOps(mk)){
     if(o.amt>=0||kindOf(o.cat)!=="dep"||o.hors) continue;
     if(o.recId&&seen.has(o.recId)) continue;
     if(groupOf(o.cat,o.sub||"")!=="non") continue;
-    const k="cat:"+o.cat+"/"+(o.sub||""); const b=by[k]=by[k]||{k,label:catName(o.cat)+(o.sub?" › "+o.sub:""),cost:0,tag:"ce mois-ci"}; b.cost-=o.amt;
+    items.push({k:"op:"+o.id,label:o.label,cost:-o.amt,tag:dFr(o.d),grp:catName(o.cat)+(o.sub?" › "+o.sub:""),op:true});
   }
-  for(const k in by) if(by[k].cost>0) items.push(by[k]);
-  return items.sort((a,b)=>b.cost-a.cost);
+  for(const it of items) if(!it.grp) it.grp="Abonnements et dépenses récurrentes";
+  const gt={}; for(const it of items) gt[it.grp]=(gt[it.grp]||0)+it.cost;
+  items.forEach(it=>it.gt=gt[it.grp]);
+  return items.sort((a,b)=>b.gt-a.gt||a.grp.localeCompare(b.grp)||b.cost-a.cost);
 }
 function gwData(mk){ const P=S().prefs; P.gw=P.gw||{}; return P.gw[mk]=P.gw[mk]||{}; }
 function vGW(mk){
@@ -1946,13 +1947,32 @@ function vGW(mk){
   if(state.gwVert) h+=`<div style="padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin-bottom:10px;font-size:13px;line-height:1.5"><b>V</b> : vital pour mon bien-être ou ma sécurité<br><b>E</b> : essentiel, aligné avec mes priorités personnelles<br><b>R</b> : rentabilité. « Cette dépense me rapproche-t-elle de la vie que je veux ? » (pas seulement financier)<br><b>T</b> : temps. « Est-ce que ça me fait gagner du temps ? » (ex. : payer une femme de ménage et utiliser ce temps pour investir)</div>`;
   if(!items.length) return h+`<div class="muted">Rien de non essentiel à passer en revue ce mois-ci.</div></section>`;
   h+=`<div class="muted" style="font-size:12.5px;margin:4px 0 8px">Pour chaque ligne, allume les cercles qui sont vrais :<br><b style="color:var(--text)">Ce que j'aime</b> : j'en profite vraiment.<br><b style="color:var(--text)">Essentiel</b> : ça compte dans ma vie.<br><b style="color:var(--text)">Ça me rapporte</b> : un retour émotionnel ou financier.</div>`;
+  let lastG=null;
   for(const it of items){ const x=D[it.k]||{};
+    if(it.grp!==lastG){ lastG=it.grp; h+=`<div class="row" style="padding:14px 0 2px;border:0"><div class="t"><b style="color:#FFB86B;font-size:13px">${esc(it.grp)}</b></div><span class="muted" style="font-size:12px">${eur(it.gt)}</span></div>`; }
     h+=`<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row" style="padding:0;border:0"><div class="t"><b style="font-weight:600">${esc(it.label)}</b><small>${esc(it.tag)}${hr>0?" · "+H(it.cost)+" de travail":""}</small></div><span class="amt neg">−${eur(it.cost)}</span></div>
     <div style="display:flex;gap:4px;margin-top:6px">${circ(it,"j","Ce que j'aime")}${circ(it,"e","Essentiel")}${circ(it,"r","Ça me rapporte")}</div>
     <input class="in" data-gwnote="${esc(it.k)}" placeholder="Un commentaire (facultatif)" value="${esc(x.note||"")}" style="margin-top:6px;font-size:13px">
     <button type="button" class="btn ${x.done?"ghost":""}" data-act="gw-ok" data-k="${esc(it.k)}" style="margin-top:6px;width:100%">${x.done?"Noté ✓ (modifier)":"Valider cette ligne"}</button></div>`; }
   const done=items.length-nr;
   h+=`<div style="margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:12px"><b>Résultat</b> <span class="muted" style="font-size:12px">${done} ligne${done>1?"s":""} sur ${items.length} notée${done>1?"s":""}</span>`;
+  if(done){
+    const reg={}; for(const it of items){ const x=D[it.k]; if(!x||!x.done) continue; const key=(x.j?"j":"")+(x.e?"e":"")+(x.r?"r":""); const g=reg[key]=reg[key]||{n:0,v:0}; g.n++; g.v+=it.cost; }
+    const lab=(key,px,py,extra)=>{ const g=reg[key]; if(!g) return `<text x="${px}" y="${py+4}" text-anchor="middle" font-size="12" fill="#ffffff" opacity=".35">·</text>`; return `<text x="${px}" y="${py-3}" text-anchor="middle" font-size="17" font-weight="800" fill="#fff">${g.n}</text><text x="${px}" y="${py+10}" text-anchor="middle" font-size="11.5" fill="#fff">${Math.round(g.v)} €</text>`+(extra?`<text x="${px}" y="${py+21}" text-anchor="middle" font-size="9.5" fill="#4ADE80" font-weight="700">${extra}</text>`:""); };
+    const z=reg[""]||{n:0,v:0};
+    h+=`<svg viewBox="0 0 380 330" style="width:100%;max-width:420px;display:block;margin:10px auto 2px" role="img" aria-label="Schéma des trois cercles">
+    <circle cx="135" cy="110" r="88" fill="#D946A8" fill-opacity=".30" stroke="#D946A8" stroke-width="2"/>
+    <circle cx="245" cy="110" r="88" fill="#6C8CFF" fill-opacity=".30" stroke="#6C8CFF" stroke-width="2"/>
+    <circle cx="190" cy="205" r="88" fill="#F59E4B" fill-opacity=".30" stroke="#F59E4B" stroke-width="2"/>
+    <text x="70" y="14" font-size="13" font-weight="700" fill="#F472C8" text-anchor="middle">Ce que j'aime</text>
+    <text x="310" y="14" font-size="13" font-weight="700" fill="#8FA8FF" text-anchor="middle">Essentiel</text>
+    <text x="190" y="322" font-size="13" font-weight="700" fill="#F59E4B" text-anchor="middle">Ça me rapporte</text>
+    ${lab("j",98,100)}${lab("e",282,100)}${lab("r",190,262)}${lab("je",190,72)}${lab("jr",146,180)}${lab("er",234,180)}${lab("jer",190,138,"sweet spot")}
+    <circle cx="335" cy="262" r="30" fill="#FF7A6B" fill-opacity=".12" stroke="#FF7A6B" stroke-width="2" stroke-dasharray="4 3"/>
+    ${z.n?`<text x="335" y="259" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">${z.n}</text><text x="335" y="272" text-anchor="middle" font-size="9.5" fill="#fff">${Math.round(z.v)} €</text>`:`<text x="335" y="266" text-anchor="middle" font-size="12" fill="#fff" opacity=".35">·</text>`}
+    <text x="335" y="306" font-size="10" font-weight="700" fill="#FF7A6B" text-anchor="middle">0 cercle</text></svg>
+    <div class="muted" style="font-size:11px;text-align:center;margin-bottom:4px">Dans chaque zone : le nombre de dépenses, puis le montant du mois.</div>`;
+  }
   const rows=[[3,"3 cercles : le sweet spot","#4ADE80"],[2,"2 cercles : à garder","#38BDF8"],[1,"1 cercle : à questionner","#FFB86B"],[0,"0 cercle : à éliminer","#FF7A6B"]];
   for(const [n,lab,col] of rows){ const l=bucket[n]; if(!l.length) continue;
     h+=`<div style="margin-top:8px"><div class="row" style="padding:0;border:0"><div class="t"><b style="color:${col};font-weight:600;font-size:13px">${lab}</b></div><span class="muted" style="font-size:13px">${l.length} · ${eur(sum(l))}/mois</span></div><div class="muted" style="font-size:12px">${l.map(x=>esc(x.label)).join(", ")}</div></div>`; }
