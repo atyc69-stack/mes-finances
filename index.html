@@ -1940,20 +1940,30 @@ function vGW(mk){
   const bucket={3:[],2:[],1:[],0:[]}; let nr=0;
   for(const it of items){ const x=D[it.k]; if(!x||!x.done){ nr++; continue; } bucket[sc(x)].push(it); }
   const sum=l=>l.reduce((a,x)=>a+x.cost,0);
-  const circ=(it,f,lab)=>{ const x=D[it.k]||{}; const on=!!x[f]; return `<button type="button" data-act="gw-t" data-k="${esc(it.k)}" data-f="${f}" style="flex:1;background:none;border:0;color:inherit;padding:6px 2px;cursor:pointer"><span style="display:block;width:26px;height:26px;margin:0 auto 4px;border-radius:50%;border:2px solid ${on?"#4ADE80":"var(--line)"};background:${on?"#4ADE80":"transparent"};color:#06260f;font-weight:800;line-height:22px;font-size:15px">${on?"✓":""}</span><span style="font-size:11px;color:${on?"var(--text)":"var(--muted)"}">${lab}</span></button>`; };
+  const circ=(it,f,lab,tip)=>{ const x=D[it.k]||{}; const on=!!x[f]; return `<button type="button" title="${esc(tip||"")}" data-act="gw-t" data-k="${esc(it.k)}" data-f="${f}" style="flex:1;background:none;border:0;color:inherit;padding:6px 2px;cursor:pointer"><span style="display:block;width:26px;height:26px;margin:0 auto 4px;border-radius:50%;border:2px solid ${on?"#4ADE80":"var(--line)"};background:${on?"#4ADE80":"transparent"};color:#06260f;font-weight:800;line-height:22px;font-size:15px">${on?"✓":""}</span><span style="font-size:11px;color:${on?"var(--text)":"var(--muted)"}">${lab}</span></button>`; };
   let h=`<section class="card"><div class="ch"><h2>Paradox Golden Way</h2><span class="s">${esc(mLabel(mk))}</span></div>
   <div class="muted" style="font-size:12.5px;margin-bottom:8px"><b style="color:var(--text)">La voie de la liberté.</b> L'argent comme un outil de création de valeur : créer de la valeur, accumuler, investir intelligemment, maîtriser sa psychologie. Entre l'hédonisme et l'ultra-frugalisme, l'essentialisme.</div>
   <button type="button" class="btn ghost" data-act="gw-vert" style="width:100%;margin-bottom:8px">${state.gwVert?"Masquer le rappel":"Rappel de la méthode V.E.R.T"}</button>`;
   if(state.gwVert) h+=`<div style="padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin-bottom:10px;font-size:13px;line-height:1.5"><b>V</b> : vital pour mon bien-être ou ma sécurité<br><b>E</b> : essentiel, aligné avec mes priorités personnelles<br><b>R</b> : rentabilité. « Cette dépense me rapproche-t-elle de la vie que je veux ? » (pas seulement financier)<br><b>T</b> : temps. « Est-ce que ça me fait gagner du temps ? » (ex. : payer une femme de ménage et utiliser ce temps pour investir)</div>`;
   if(!items.length) return h+`<div class="muted">Rien de non essentiel à passer en revue ce mois-ci.</div></section>`;
-  h+=`<div class="muted" style="font-size:12.5px;margin:4px 0 8px">Pour chaque ligne, allume les cercles qui sont vrais :<br><b style="color:var(--text)">Ce que j'aime</b> : j'en profite vraiment.<br><b style="color:var(--text)">Essentiel</b> : ça compte dans ma vie.<br><b style="color:var(--text)">Ça me rapporte</b> : un retour émotionnel ou financier.</div>`;
-  let lastG=null;
-  for(const it of items){ const x=D[it.k]||{};
-    if(it.grp!==lastG){ lastG=it.grp; h+=`<div class="row" style="padding:14px 0 2px;border:0"><div class="t"><b style="color:#FFB86B;font-size:13px">${esc(it.grp)}</b></div><span class="muted" style="font-size:12px">${eur(it.gt)}</span></div>`; }
-    h+=`<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row" style="padding:0;border:0"><div class="t"><b style="font-weight:600">${esc(it.label)}</b><small>${esc(it.tag)}${hr>0?" · "+H(it.cost)+" de travail":""}</small></div><span class="amt neg">−${eur(it.cost)}</span></div>
-    <div style="display:flex;gap:4px;margin-top:6px">${circ(it,"j","Ce que j'aime")}${circ(it,"e","Essentiel")}${circ(it,"r","Ça me rapporte")}</div>
-    <input class="in" data-gwnote="${esc(it.k)}" placeholder="Un commentaire (facultatif)" value="${esc(x.note||"")}" style="margin-top:6px;font-size:13px">
-    <button type="button" class="btn ${x.done?"ghost":""}" data-act="gw-ok" data-k="${esc(it.k)}" style="margin-top:6px;width:100%">${x.done?"Noté ✓ (modifier)":"Valider cette ligne"}</button></div>`; }
+  const nTot=items.length, nDone=nTot-nr, pct=Math.round(100*nDone/nTot);
+  h+=`<div style="margin:6px 0 4px"><div class="row" style="padding:0;border:0"><div class="t"><b style="font-size:14px">${nDone} sur ${nTot} dépenses notées</b></div><span class="muted" style="font-size:12px">${pct} %</span></div><div style="height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:6px"><div style="height:100%;width:${pct}%;background:#4ADE80"></div></div></div>
+  <button type="button" class="btn" data-act="gw-list" style="width:100%;margin:8px 0">${state.gwList?"Replier la liste ▲":(nDone<nTot?"Noter mes dépenses ▼":"Revoir mes notes ▼")}</button>`;
+  if(state.gwList){
+    h+=`<div class="muted" style="font-size:12.5px;margin:4px 0 8px">Pour chaque ligne, allume les cercles qui sont vrais (survole-les pour te rappeler le sens) :<br><b style="color:var(--text)">Ce que j'aime</b> : j'en profite vraiment.<br><b style="color:var(--text)">Essentiel</b> : ça compte dans ma vie.<br><b style="color:var(--text)">Ça me rapporte</b> : un retour émotionnel ou financier.</div>`;
+    const grps=[]; for(const it of items){ let g=grps.find(x=>x.n===it.grp); if(!g){ g={n:it.grp,l:[],gt:it.gt}; grps.push(g); } g.l.push(it); }
+    state.gwG=state.gwG||{};
+    for(const g of grps){
+      const gd=g.l.filter(it=>(D[it.k]||{}).done).length, op=!!state.gwG[g.n];
+      h+=`<button type="button" data-act="gw-grp" data-g="${esc(g.n)}" style="width:100%;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:12px;color:inherit;padding:10px 12px;margin-top:6px;cursor:pointer;text-align:left"><b style="color:#FFB86B;font-size:13px;flex:1">${esc(g.n)}</b><span class="muted" style="font-size:12px">${eur(g.gt)} · <b style="color:${gd===g.l.length?"#4ADE80":"var(--text)"}">${gd}/${g.l.length}</b></span><span>${op?"▲":"▼"}</span></button>`;
+      if(!op) continue;
+      for(const it of g.l){ const x=D[it.k]||{};
+        h+=`<div style="padding:10px 0 10px 6px;border-bottom:1px solid var(--line)"><div class="row" style="padding:0;border:0"><div class="t"><b style="font-weight:600">${esc(it.label)}</b><small>${esc(it.tag)}${hr>0?" · "+H(it.cost)+" de travail":""}</small></div><span class="amt neg">−${eur(it.cost)}</span></div>
+        <div style="display:flex;gap:4px;margin-top:6px">${circ(it,"j","Ce que j'aime","Ce que j'aime : j'en profite vraiment.")}${circ(it,"e","Essentiel","Essentiel : ça compte dans ma vie.")}${circ(it,"r","Ça me rapporte","Ça me rapporte : un retour émotionnel ou financier.")}</div>
+        <input class="in" data-gwnote="${esc(it.k)}" placeholder="Un commentaire (facultatif)" value="${esc(x.note||"")}" style="margin-top:6px;font-size:13px">
+        <button type="button" class="btn ${x.done?"ghost":""}" data-act="gw-ok" data-k="${esc(it.k)}" style="margin-top:6px;width:100%">${x.done?"Noté ✓ (modifier)":"Valider cette ligne"}</button></div>`; }
+    }
+  }
   const done=items.length-nr;
   h+=`<div style="margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:12px"><b>Résultat</b> <span class="muted" style="font-size:12px">${done} ligne${done>1?"s":""} sur ${items.length} notée${done>1?"s":""}</span>`;
   if(done){
@@ -2613,6 +2623,8 @@ document.addEventListener("click",e=>{
     case "rec-amt": state.recAmt={rid:t.dataset.rid,mk:t.dataset.mk}; render(); setTimeout(()=>{ const i=$("#ra-amt"); if(i){ i.focus(); i.select(); } },50); break;
     case "rec-amt-no": state.recAmt=null; render(); break;
     case "inst-edit": state.editRec=t.dataset.id; state.budSeg="rec"; go("budget"); break;
+    case "gw-list": state.gwList=!state.gwList; render(); break;
+    case "gw-grp": { state.gwG=state.gwG||{}; state.gwG[t.dataset.g]=!state.gwG[t.dataset.g]; render(); break; }
     case "gw-vert": state.gwVert=!state.gwVert; render(); break;
     case "gw-t": { const D=gwData(state.month), k=t.dataset.k; const x=D[k]=D[k]||{}; x[t.dataset.f]=!x[t.dataset.f]; saveSettings(); render(); break; }
     case "gw-ok": { const D=gwData(state.month), k=t.dataset.k; const x=D[k]=D[k]||{}; x.done=!x.done; saveSettings(); render(); break; }
