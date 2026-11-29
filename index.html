@@ -1910,6 +1910,57 @@ function vRecurring(mk){
        <p class="muted" style="font-size:12px;margin:6px 0 0">L'économie = ce que tu payais chaque mois, tant que l'abonnement reste arrêté. Pour le relancer, décoche « Abonnement arrêté » dans le crayon.</p></section>`; } }
   return h;
 }
+// ---- Paradox Golden Way : faire le point sur le non essentiel
+function gwHourly(mk){ const P=S().prefs||{}; const hm=Number(P.hoursMonth)||151.67; let r=0; try{ r=budBilan(mk).recu||0; }catch(e){} if(!(r>0)) r=netFixeNow()||0; return r>0?r/hm:0; }
+function gwItems(mk){
+  const items=[]; const seen=new Set();
+  for(const r of (S().recurring||[])){
+    if(r.once||r.stopped||r.amt>=0||kindOf(r.cat)!=="dep"||!recActive(r,mk)) continue;
+    if(groupOf(r.cat,r.sub||"")!=="non") continue;
+    if(r.skip&&r.skip[mk]) continue;
+    const c=-recAmount(r,mk); if(!(c>0)) continue;
+    items.push({k:"rec:"+r.id,label:r.label,cost:c,tag:r.cat==="abo"?"abonnement":"récurrent"}); seen.add(r.id);
+  }
+  const by={};
+  for(const o of budgetOps(mk)){
+    if(o.amt>=0||kindOf(o.cat)!=="dep"||o.hors) continue;
+    if(o.recId&&seen.has(o.recId)) continue;
+    if(groupOf(o.cat,o.sub||"")!=="non") continue;
+    const k="cat:"+o.cat+"/"+(o.sub||""); const b=by[k]=by[k]||{k,label:catName(o.cat)+(o.sub?" › "+o.sub:""),cost:0,tag:"ce mois-ci"}; b.cost-=o.amt;
+  }
+  for(const k in by) if(by[k].cost>0) items.push(by[k]);
+  return items.sort((a,b)=>b.cost-a.cost);
+}
+function gwData(mk){ const P=S().prefs; P.gw=P.gw||{}; return P.gw[mk]=P.gw[mk]||{}; }
+function vGW(mk){
+  const items=gwItems(mk); const D=((S().prefs||{}).gw||{})[mk]||{}; const hr=gwHourly(mk);
+  const H=hr>0?(c=>{ const h=c/hr; return h<10?(Math.round(h*10)/10).toString().replace(".",",")+" h":Math.round(h)+" h"; }):()=>"";
+  const sc=x=>(x?(x.j?1:0)+(x.e?1:0)+(x.r?1:0):null);
+  const bucket={3:[],2:[],1:[],0:[]}; let nr=0;
+  for(const it of items){ const x=D[it.k]; if(!x||!x.done){ nr++; continue; } bucket[sc(x)].push(it); }
+  const sum=l=>l.reduce((a,x)=>a+x.cost,0);
+  const circ=(it,f,lab)=>{ const x=D[it.k]||{}; const on=!!x[f]; return `<button type="button" data-act="gw-t" data-k="${esc(it.k)}" data-f="${f}" style="flex:1;background:none;border:0;color:inherit;padding:6px 2px;cursor:pointer"><span style="display:block;width:26px;height:26px;margin:0 auto 4px;border-radius:50%;border:2px solid ${on?"#4ADE80":"var(--line)"};background:${on?"#4ADE80":"transparent"};color:#06260f;font-weight:800;line-height:22px;font-size:15px">${on?"✓":""}</span><span style="font-size:11px;color:${on?"var(--text)":"var(--muted)"}">${lab}</span></button>`; };
+  let h=`<section class="card"><div class="ch"><h2>Paradox Golden Way</h2><span class="s">${esc(mLabel(mk))}</span></div>
+  <div class="muted" style="font-size:12.5px;margin-bottom:8px"><b style="color:var(--text)">La voie de la liberté.</b> L'argent comme un outil de création de valeur : créer de la valeur, accumuler, investir intelligemment, maîtriser sa psychologie. Entre l'hédonisme et l'ultra-frugalisme, l'essentialisme.</div>
+  <button type="button" class="btn ghost" data-act="gw-vert" style="width:100%;margin-bottom:8px">${state.gwVert?"Masquer le rappel":"Rappel de la méthode V.E.R.T"}</button>`;
+  if(state.gwVert) h+=`<div style="padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin-bottom:10px;font-size:13px;line-height:1.5"><b>V</b> : vital pour mon bien-être ou ma sécurité<br><b>E</b> : essentiel, aligné avec mes priorités personnelles<br><b>R</b> : rentabilité. « Cette dépense me rapproche-t-elle de la vie que je veux ? » (pas seulement financier)<br><b>T</b> : temps. « Est-ce que ça me fait gagner du temps ? » (ex. : payer une femme de ménage et utiliser ce temps pour investir)</div>`;
+  if(!items.length) return h+`<div class="muted">Rien de non essentiel à passer en revue ce mois-ci.</div></section>`;
+  h+=`<div class="muted" style="font-size:12.5px;margin:4px 0 8px">Pour chaque ligne, allume les cercles qui sont vrais :<br><b style="color:var(--text)">Ce que j'aime</b> : j'en profite vraiment.<br><b style="color:var(--text)">Essentiel</b> : ça compte dans ma vie.<br><b style="color:var(--text)">Ça me rapporte</b> : un retour émotionnel ou financier.</div>`;
+  for(const it of items){ const x=D[it.k]||{};
+    h+=`<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row" style="padding:0;border:0"><div class="t"><b style="font-weight:600">${esc(it.label)}</b><small>${esc(it.tag)}${hr>0?" · "+H(it.cost)+" de travail":""}</small></div><span class="amt neg">−${eur(it.cost)}</span></div>
+    <div style="display:flex;gap:4px;margin-top:6px">${circ(it,"j","Ce que j'aime")}${circ(it,"e","Essentiel")}${circ(it,"r","Ça me rapporte")}</div>
+    <input class="in" data-gwnote="${esc(it.k)}" placeholder="Un commentaire (facultatif)" value="${esc(x.note||"")}" style="margin-top:6px;font-size:13px">
+    <button type="button" class="btn ${x.done?"ghost":""}" data-act="gw-ok" data-k="${esc(it.k)}" style="margin-top:6px;width:100%">${x.done?"Noté ✓ (modifier)":"Valider cette ligne"}</button></div>`; }
+  const done=items.length-nr;
+  h+=`<div style="margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:12px"><b>Résultat</b> <span class="muted" style="font-size:12px">${done} ligne${done>1?"s":""} sur ${items.length} notée${done>1?"s":""}</span>`;
+  const rows=[[3,"3 cercles : le sweet spot","#4ADE80"],[2,"2 cercles : à garder","#38BDF8"],[1,"1 cercle : à questionner","#FFB86B"],[0,"0 cercle : à éliminer","#FF7A6B"]];
+  for(const [n,lab,col] of rows){ const l=bucket[n]; if(!l.length) continue;
+    h+=`<div style="margin-top:8px"><div class="row" style="padding:0;border:0"><div class="t"><b style="color:${col};font-weight:600;font-size:13px">${lab}</b></div><span class="muted" style="font-size:13px">${l.length} · ${eur(sum(l))}/mois</span></div><div class="muted" style="font-size:12px">${l.map(x=>esc(x.label)).join(", ")}</div></div>`; }
+  if(bucket[0].length) h+=`<div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(74,222,128,.1);color:#4ADE80;font-size:13px"><b>${eur(sum(bucket[0]))} libérés par mois</b> si tu élimines les lignes à 0 cercle${hr>0?" (soit "+H(sum(bucket[0]))+" de travail)":""}.</div>`;
+  if(!done) h+=`<div class="muted" style="font-size:12.5px;margin-top:6px">Valide une ligne pour la voir apparaître ici.</div>`;
+  if(hr>0) h+=`<div class="muted" style="font-size:11px;margin-top:8px">Heures de travail : estimation = coût ÷ (revenu du mois ÷ ${String(Number(S().prefs.hoursMonth)||151.67).replace(".",",")} h). Réglable dans Réglages.</div>`;
+  return h+`</div></section>`;
+}
 function vEconomies(){
   const now=nowMk(), SP=(S().recurring||[]).filter(r=>isStopped(r,now)).sort((a,b)=>b.end.localeCompare(a.end));
   const CH=(S().recurring||[]).filter(r=>!r.once&&!r.stopped&&r.chg&&r.chg[0]&&kindOf(r.cat)==="dep"&&Math.abs(Number(r.chg[0].amt))<Math.abs(r.amt)&&r.chg[0].from<=now);
@@ -2087,6 +2138,7 @@ function vAnalyse(){
   const sorties=-t.sorties;
   let h=banner();
   h+=vAnaOu(mk,start);
+  h+=vGW(mk);
   h+=vAnaRev();
   h+=vAnaPrimes();
   const G=vGroups(mk,start);
@@ -2321,6 +2373,7 @@ function vSettings(){
    <div class="fld"><label for="p-dec">Autorisation de découvert (€)</label><input class="in num" id="p-dec" inputmode="decimal" value="${p.decouvert||0}"></div>
    <div class="fld"><label for="p-mat">Matelas visé après la paie (€)</label><input class="in num" id="p-mat" inputmode="decimal" value="${p.matelas||0}"></div>
    <div class="fld"><label for="p-por">Prix par portion (€)</label><input class="in num" id="p-por" inputmode="decimal" value="${String(p.portion||5.5).replace(".",",")}"></div>
+   <div class="fld"><label for="p-hm">Heures travaillées par mois (pour convertir un coût en heures de travail)</label><input class="in num" id="p-hm" inputmode="decimal" value="${String(p.hoursMonth||151.67).replace(".",",")}"></div>
    <div class="fld"><label for="p-tr">Titres-restaurant par mois (€)</label><input class="in num" id="p-tr" inputmode="decimal" value="${p.titres!=null?p.titres:120}"></div>
    <div class="fld"><label for="p-cr">Commission : net / brut (%)</label><input class="in num" id="p-cr" inputmode="decimal" value="${Math.round(Number(p.commRatio||0.75)*100)}"></div>
    ${(()=>{ const tg=Object.assign({ess:50,non:30,det:20,epa:0},p.targets||{}); return [["ess","Essentiel"],["non","Non essentiel"],["det","Épargne, investissement et dette"]].map(([k,l])=>`<div class="fld"><label for="p-t-${k}">Cible idéale ${l} (%)</label><input class="in num" id="p-t-${k}" inputmode="decimal" value="${tg[k]}"></div>`).join("")+`<div class="fld"><label for="p-step">Pas de progression par mois (points)</label><input class="in num" id="p-step" inputmode="decimal" value="${p.tgStep!=null?p.tgStep:5}"></div>`; })()}
@@ -2540,6 +2593,9 @@ document.addEventListener("click",e=>{
     case "rec-amt": state.recAmt={rid:t.dataset.rid,mk:t.dataset.mk}; render(); setTimeout(()=>{ const i=$("#ra-amt"); if(i){ i.focus(); i.select(); } },50); break;
     case "rec-amt-no": state.recAmt=null; render(); break;
     case "inst-edit": state.editRec=t.dataset.id; state.budSeg="rec"; go("budget"); break;
+    case "gw-vert": state.gwVert=!state.gwVert; render(); break;
+    case "gw-t": { const D=gwData(state.month), k=t.dataset.k; const x=D[k]=D[k]||{}; x[t.dataset.f]=!x[t.dataset.f]; saveSettings(); render(); break; }
+    case "gw-ok": { const D=gwData(state.month), k=t.dataset.k; const x=D[k]=D[k]||{}; x.done=!x.done; saveSettings(); render(); break; }
     case "rec-skip": state.skipAsk=t.dataset.rid+"|"+t.dataset.mk; render(); break;
     case "rec-skip-no": state.skipAsk=null; render(); break;
     case "rec-skip-ok": { const r=S().recurring.find(x=>x.id===t.dataset.rid); if(r){ r.skip=Object.assign({},r.skip,{[t.dataset.mk]:true}); saveSettings(); } state.skipAsk=null; render(); toast("Prévu supprimé pour "+mLabel(t.dataset.mk).split(" ")[0].toLowerCase()+" seulement"); break; }
@@ -2721,6 +2777,7 @@ function dvSync(el){ const dv=state.dv; if(!dv||!el.dataset||!el.dataset.dv) ret
   if(f==="soft"){ const keep=new Set(DV_SOFTS[el.value]||[]); const drop=dv.items.filter(x=>x.parent===it.id&&x.kind==="opt"&&!keep.has(x.opt)).map(x=>x.id); dv.items=dv.items.filter(x=>!drop.includes(x.id)&&!drop.includes(x.parent)); state.dvPick=null; render(); return true; }
   const sm=$("#dvSum"); if(sm) sm.innerHTML=dvSumHtml(); const rc=$("#dvRec"); if(rc) rc.innerHTML=dvRecHtml(); return true; }
 document.addEventListener("input",e=>{ if(e.target.dataset&&e.target.dataset.dv) dvSync(e.target); });
+document.addEventListener("change",e=>{ const k=e.target.dataset&&e.target.dataset.gwnote; if(k){ const D=gwData(state.month); const x=D[k]=D[k]||{}; x.note=e.target.value; saveSettings(); } });
 document.addEventListener("change",e=>{ if(e.target.dataset&&e.target.dataset.dv) dvSync(e.target); });
 document.addEventListener("input",e=>{ if(e.target.matches&&e.target.matches("[data-spl-amt]")) splReste(); });
 document.addEventListener("change",e=>{ if(e.target.matches&&e.target.matches("[data-spl-sel]")){ splRead(); } });
@@ -2834,7 +2891,7 @@ document.addEventListener("submit",e=>{
     if(ex){ for(const k of ["brut","net"]) delete ex[k]; Object.assign(ex,rec); state.editPrime=null; } else L.push({id:uid(),...rec});
     saveSettings(); render(); toast(ex?"Prime modifiée":"Prime ajoutée sur la paie de "+mLabel(pm).split(" ")[0].toLowerCase()); return; }
   if(f.id==="commForm"){ const v=parseAmt($("#cm-brut").value); const pm=$("#cm-paie").value; if(!(v>0)||!pm){ toast("Indique le montant et la paie"); return; } const lab=$("#cm-label").value.trim()||"Commission", sure=$("#cm-sure").value==="1"; const ex=state.editComm?(S().commissions||[]).find(x=>x.id===state.editComm):null; if(ex){ ex.label=lab; ex.brut=v; delete ex.net; ex.paie=pm; ex.sure=sure; state.editComm=null; } else (S().commissions=S().commissions||[]).push({id:uid(),label:lab,brut:v,paie:pm,sure,recu:false}); saveSettings(); render(); toast(ex?"Commission modifiée":"Commission ajoutée"); return; }
-  if(f.id==="prefForm"){ const P=S().prefs; P.netFixeManual=parseAmt($("#p-net").value)||0; P.decouvert=parseAmt($("#p-dec").value)||0; P.matelas=parseAmt($("#p-mat").value)||0; P.portion=parseAmt($("#p-por").value)||5.5; P.titres=parseAmt($("#p-tr").value)||0; P.commRatio=(parseAmt($("#p-cr").value)||70)/100; S().prefs.targets={ess:parseAmt($("#p-t-ess").value)||0,non:parseAmt($("#p-t-non").value)||0,det:parseAmt($("#p-t-det").value)||0,epa:0}; S().prefs.tgStep=parseAmt($("#p-step").value)||5; saveSettings(); render(); toast("Repères enregistrés"); }
+  if(f.id==="prefForm"){ const P=S().prefs; P.netFixeManual=parseAmt($("#p-net").value)||0; P.decouvert=parseAmt($("#p-dec").value)||0; P.matelas=parseAmt($("#p-mat").value)||0; P.portion=parseAmt($("#p-por").value)||5.5; P.titres=parseAmt($("#p-tr").value)||0; P.hoursMonth=parseAmt($("#p-hm").value)||151.67; P.commRatio=(parseAmt($("#p-cr").value)||70)/100; S().prefs.targets={ess:parseAmt($("#p-t-ess").value)||0,non:parseAmt($("#p-t-non").value)||0,det:parseAmt($("#p-t-det").value)||0,epa:0}; S().prefs.tgStep=parseAmt($("#p-step").value)||5; saveSettings(); render(); toast("Repères enregistrés"); }
 });
 
 /* =====================================================================
