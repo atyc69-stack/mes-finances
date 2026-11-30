@@ -2609,7 +2609,11 @@ document.addEventListener("click",e=>{
     case "next": state.month=addM(state.month,1); render(); break;
     case "kind": state.form.kind=t.dataset.k; state.form.cat=null; if(state.editId){ state.editId=null; } render(); break;
     case "ask": state.confirm=t.dataset.key; render(); setTimeout(()=>{ if(state.confirm===t.dataset.key){ state.confirm=null; render(); } },4000); break;
-    case "del-op": { const mk=t.dataset.mk; setMonthOps(mk,opsOf(mk).filter(o=>o.id!==t.dataset.id)); state.confirm=null; if(state.editId===t.dataset.id) state.editId=null; render(); toast("Opération supprimée"); break; }
+    case "del-op": { const mk=t.dataset.mk; const od=opsOf(mk).find(o=>o.id===t.dataset.id); let note="";
+      if(od&&od.cat==="epa"&&!od.imported){ const sid=od.sav||(od.sub==="Assurance-vie"?"av":od.sub==="PER"?"per":""), SA=sid?(S().accounts||[]).find(a=>a.id===sid&&a.type!=="courant"):null;
+        if(SA){ const delta=od.amt>0?od.amt:(od.waitSav?0:od.amt); SA.balance=r2((Number(SA.balance)||0)+delta); note=" Le solde de "+SA.name+" a été remis comme avant."; saveSettings(); }
+        else if(od.sub==="Livrets"||od.sub==="ETF / PEA") note=" Pense à ajuster le solde du livret ou du placement concerné."; }
+      setMonthOps(mk,opsOf(mk).filter(o=>o.id!==t.dataset.id)); state.confirm=null; if(state.editId===t.dataset.id) state.editId=null; render(); toast("Opération supprimée."+note); break; }
     case "edit-op": state.editId=t.dataset.id; state.editMk=t.dataset.mk; state.opsTab="saisir"; if(state.tab!=="ops") state.tab="ops"; render(); window.scrollTo({top:0,behavior:"smooth"}); break;
     case "cancel-edit": state.editId=null; render(); break;
     case "rec-unpay": { const mk=t.dataset.mk; const l=opsOf(mk); const o=l.find(x=>x.recId===t.dataset.rid&&!x.imported); if(o){ setMonthOps(mk,l.filter(x=>x.id!==o.id)); delete state.avJust[t.dataset.rid]; render(); toast("Pointage annulé"); } break; }
@@ -2886,8 +2890,8 @@ document.addEventListener("submit",e=>{
     const sav=x=>x.type!=="courant"; const subOf=x=>x.id==="av"?"Assurance-vie":x.id==="per"?"PER":x.type==="livret"?"Livrets":"ETF / PEA";
     const add=[]; const credited=$("#vir-ok")&&$("#vir-ok").checked; const upd=(x,delta)=>{ if(sav(x)){ x.balance=Math.round(((Number(x.balance)||0)+delta)*100)/100; x.balanceDate=d; } };
     let savWait=false;
-    if(!sav(A)&&sav(B)){ const o={id:uid(),d,amt:-v,label:lab||("Virement vers "+B.name),cat:"epa",sub:subOf(B),acc:A.id,note:""}; if(!credited){ o.waitSav={id:B.id,v}; savWait=true; } add.push(o); }
-    else if(sav(A)&&!sav(B)){ const o={id:uid(),d,amt:v,label:lab||("Virement depuis "+A.name),cat:"epa",sub:subOf(A),acc:B.id,note:""}; if(!credited) o.wait=true; add.push(o); }
+    if(!sav(A)&&sav(B)){ const o={id:uid(),d,amt:-v,label:lab||("Virement vers "+B.name),cat:"epa",sub:subOf(B),acc:A.id,note:"",sav:B.id}; if(!credited){ o.waitSav={id:B.id,v}; savWait=true; } add.push(o); }
+    else if(sav(A)&&!sav(B)){ const o={id:uid(),d,amt:v,label:lab||("Virement depuis "+A.name),cat:"epa",sub:subOf(A),acc:B.id,note:"",sav:A.id}; if(!credited) o.wait=true; add.push(o); }
     else { add.push({id:uid(),d,amt:-v,label:lab||("Virement vers "+B.name),cat:"neu",sub:"Virements internes",acc:A.id,note:""}); const o2={id:uid(),d,amt:v,label:lab||("Virement depuis "+A.name),cat:"neu",sub:"Virements internes",acc:B.id,note:""}; if(!credited) o2.wait=true; add.push(o2); }
     upd(A,-v); if(credited||!sav(B)||false) upd(B,v); setMonthOps(mk,[...opsOf(mk),...add]); saveSettings(); state.form.kind="dep"; render(); toast("Virement enregistré"); }
   if(f.id==="avCardForm"){ const v=parseAmt($("#avcard-amt").value); if(!isFinite(v)||v===0){ toast("Montant invalide"); return; } const mk=f.dataset.mk; S().prefs.cardBank=Object.assign({},S().prefs.cardBank||{},{[mk]:-Math.abs(v)}); saveSettings(); state.avCard=null; render(); toast("Encours banque enregistré"); return; }
