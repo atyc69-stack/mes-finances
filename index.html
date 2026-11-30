@@ -1396,19 +1396,34 @@ function vPrimes(){
     <button class="btn pri" type="submit">${e?"Enregistrer":"Ajouter la prime"}</button>${e?`<button class="btn" type="button" data-act="prime-cancel">Annuler</button>`:""}
     <p class="muted" style="grid-column:1/-1;font-size:12px;margin:2px 0 0">« Paie de novembre » = le salaire qui tombe à la fin de novembre. Si ta prime arrive avec cette paie, choisis novembre. Elle s'ajoute alors à ton prévisionnel de fin de mois.</p></form></section>`;
 }
+const nq=t=>[...String(t==null?"":t)].map(c=>(c.normalize("NFD").replace(/[\u0300-\u036f]/g,"")[0]||c)).join("").toLowerCase().replace(/[-_'’.,]/g," ");
+const qwords=q=>nq(q).split(/\s+/).filter(Boolean);
+function hiq(txt,q){ const t=String(txt==null?"":txt), ws=qwords(q); if(!ws.length) return esc(t); const nt=nq(t), mk=new Array(t.length).fill(false); for(const w of ws){ const i=nt.indexOf(w); if(i>=0) for(let j=i;j<i+w.length&&j<t.length;j++) mk[j]=true; } let o="",on=false,buf=""; for(let j=0;j<t.length;j++){ if(mk[j]!==on){ o+=on?'<mark style="background:#F59E0B;color:#0B1120;border-radius:3px;padding:0 2px">'+esc(buf)+'</mark>':esc(buf); buf="";on=mk[j]; } buf+=t[j]; } o+=on?'<mark style="background:#F59E0B;color:#0B1120;border-radius:3px;padding:0 2px">'+esc(buf)+'</mark>':esc(buf); return o; }
+const qmatch=(q,...ts)=>{ const ws=qwords(q); if(!ws.length) return true; const all=nq(ts.join(" ")); return ws.every(w=>all.includes(w)); };
+function srchBox(id,q,ph){ return `<div style="position:relative;margin:8px 0"><input class="in" id="${id}" type="search" placeholder="${ph}" value="${esc(q||"")}" autocomplete="off" style="width:100%;box-sizing:border-box"></div>`; }
 function vPaies(){
   const R=cRates(), now=nowMk(), M=m=>mLabel(m).split(" ")[0].toLowerCase(), items=[];
   for(const x of dealLines()){ if(x.paie&&paieRecue(x.paie)) continue; items.push({k:"line",paie:x.paie||"",d:x.d,l:x.l,net:x.brut*R.net,sure:!!x.d.signed}); }
   for(const c of (S().commissions||[])){ if(c.recu||(c.paie&&paieRecue(c.paie))) continue; items.push({k:c.kind==="prime"?"prime":"comm",paie:c.paie||"",c,net:commNet(c),sure:!!c.sure}); }
-  const by={}; for(const it of items) (by[it.paie]=by[it.paie]||[]).push(it);
+  const Q=state.paieQ||"", PF=state.paieF||"all";
+  const itTxt=it=>it.k==="line"?[it.d.name,it.l.what||""]:[it.c.label||"",it.k==="prime"?"prime":"commission"];
+  const allBy={}; for(const it of items) (allBy[it.paie]=allBy[it.paie]||[]).push(it);
+  const allKeys=Object.keys(allBy).sort((a,b)=>a===""?1:b===""?-1:a.localeCompare(b));
+  const by={}; for(const it of items){ if(!qmatch(Q,...itTxt(it))) continue; if(PF!=="all"&&it.paie!==(PF==="none"?"":PF)) continue; (by[it.paie]=by[it.paie]||[]).push(it); }
   const keys=Object.keys(by).sort((a,b)=>a===""?1:b===""?-1:a.localeCompare(b));
+  const mkL=k=>k?"Paie de "+M(k)+" · budget de "+M(addM(k,1)):"Pas encore de mois choisi";
+  const near=allKeys.filter(k=>k).slice(0,3);
+  const chip=(v,l)=>`<button type="button" data-act="paie-f" data-v="${v}" style="border:1px solid var(--line);border-radius:20px;padding:5px 11px;font-size:12px;margin:0 5px 6px 0;cursor:pointer;${PF===v?"background:#38BDF8;color:#0B1120;font-weight:700;border-color:#38BDF8":"background:none;color:inherit"}">${l}</button>`;
   let h=`<section class="card"><div class="ch"><h2>Mes paies à venir</h2><button class="btn sm pri" data-act="dv-new">+ Nouveau contrat</button></div>`;
-  if(!keys.length) h+='<p class="muted" style="font-size:13px">Rien de prévu.</p>';
-  for(const k of keys){ const L=by[k], tot=L.filter(x=>x.sure).reduce((a,x)=>a+x.net,0), prob=L.filter(x=>!x.sure).reduce((a,x)=>a+x.net,0);
-    h+=`<div class="row" style="border:0;padding:12px 0 2px"><div class="t" style="white-space:normal"><b style="font-size:14px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;color:#38BDF8;white-space:normal">${k?"Paie de "+esc(M(k))+" · budget de "+esc(M(addM(k,1))):"Pas encore de mois choisi"}</b></div><span class="a num" style="color:#38BDF8;font-weight:600">${eur0(tot)}</span></div>${prob>0?`<div class="muted" style="font-size:11.5px;text-align:right;margin:0 0 2px">+ ${eur0(prob)} probable</div>`:""}`;
-    h+=L.map(it=>{
-      if(it.k==="line"){ const l=it.l, d=it.d; return `<div class="row" style="padding:9px 0"><div class="t" style="white-space:normal"><b style="white-space:normal;font-size:14px">${esc(d.name)}${l.what&&l.what!=="Facturation"?" · "+esc(l.what):""} <span class="tag ${d.signed?"okk":"todo"}">${d.signed?"Signé":"À signer"}</span></b><small style="white-space:normal">${l.mk?"facturé en "+esc(M(l.mk)):"à affecter à un mois"}</small></div><span class="a pos" style="text-align:right;white-space:nowrap">${eur0(it.net)}</span><button class="btn sm" style="height:30px;padding:0 9px;font-size:13px" data-act="line-lock" data-d="${d.id}" data-l="${l.id}" aria-label="${l.locked?"Déverrouiller":"Verrouiller"}">${l.locked?"🔒":"🔓"}</button>${l.mk?`<button class="btn sm" style="height:30px;padding:0 9px;font-size:12.5px" data-act="line-nomonth" data-d="${d.id}" data-l="${l.id}">Sans mois</button>`:""}<button class="ibtn" data-act="dv-open" data-d="${d.id}" aria-label="Modifier le devis">${ICON.edit}</button></div>`; }
-      const c=it.c; return `<div class="row" style="padding:9px 0"><span class="bar4" style="background:var(--amber)"></span><div class="t" style="white-space:normal"><b style="white-space:normal;font-size:14px">${esc(c.label||(it.k==="prime"?"Prime":"Commission"))} <span class="tag ${c.sure?"okk":"todo"}">${it.k==="prime"?"Prime":"Commission"}${c.sure?"":" · probable"}</span></b></div><span class="a pos" style="text-align:right;white-space:nowrap">${eur0(it.net)}</span><button class="ibtn" data-act="${it.k==="prime"?"prime-edit":"comm-edit"}" data-id="${c.id}" aria-label="Modifier">${ICON.edit}</button></div>`; }).join("");
+  h+=srchBox("p-q",Q,"Chercher un contrat, une prime…");
+  h+=`<div>${chip("all","Tous les mois")}${near.map(k=>chip(k,esc(M(k)))).join("")}<select data-paiemk style="background:none;color:inherit;border:1px solid var(--line);border-radius:20px;padding:5px 8px;font-size:12px;margin-bottom:6px"><option value="">Autre mois ▾</option>${allKeys.map(k=>`<option value="${k||"none"}" ${PF===(k||"none")?"selected":""}>${k?esc(mLabel(k)):"Pas encore de mois choisi"}</option>`).join("")}</select></div><div class="muted" style="font-size:12px;margin-bottom:4px">Touche un mois pour l'ouvrir ou le fermer.</div>`;
+  if(!allKeys.length) h+='<p class="muted" style="font-size:13px">Rien de prévu.</p>';
+  else if(!keys.length) h+='<p class="muted" style="font-size:13px">Rien ne correspond'+(Q?" à « "+esc(Q)+" »":"")+'.</p>';
+  for(const k of keys){ const L=by[k], op=!!Q.trim()||PF!=="all"||!!(state.paieOpen||{})[k||"none"], tot=L.filter(x=>x.sure).reduce((a,x)=>a+x.net,0), prob=L.filter(x=>!x.sure).reduce((a,x)=>a+x.net,0);
+    h+=`<div class="row" style="border:0;border-top:1px solid var(--line);padding:12px 0 2px;cursor:pointer" data-act="paie-tog" data-k="${k||"none"}"><div class="t" style="white-space:normal"><b style="font-size:14px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;color:${k?"#38BDF8":"var(--amber)"};white-space:normal">${op?"▾":"▸"} ${esc(mkL(k))}</b></div><span class="a num" style="color:#38BDF8;font-weight:600">${eur0(tot)}</span></div>${prob>0?`<div class="muted" style="font-size:11.5px;text-align:right;margin:0 0 2px">+ ${eur0(prob)} probable</div>`:""}`;
+    if(op) h+=L.map(it=>{
+      if(it.k==="line"){ const l=it.l, d=it.d; return `<div class="row" style="padding:9px 0"><div class="t" style="white-space:normal"><b style="white-space:normal;font-size:14px">${hiq(d.name,Q)}${l.what&&l.what!=="Facturation"?" · "+hiq(l.what,Q):""} <span class="tag ${d.signed?"okk":"todo"}">${d.signed?"Signé":"À signer"}</span></b><small style="white-space:normal">${l.mk?"facturé en "+esc(M(l.mk)):"à affecter à un mois"}</small></div><span class="a pos" style="text-align:right;white-space:nowrap">${eur0(it.net)}</span><button class="btn sm" style="height:30px;padding:0 9px;font-size:13px" data-act="line-lock" data-d="${d.id}" data-l="${l.id}" aria-label="${l.locked?"Déverrouiller":"Verrouiller"}">${l.locked?"🔒":"🔓"}</button>${l.mk?`<button class="btn sm" style="height:30px;padding:0 9px;font-size:12.5px" data-act="line-nomonth" data-d="${d.id}" data-l="${l.id}">Sans mois</button>`:""}<button class="ibtn" data-act="dv-open" data-d="${d.id}" aria-label="Modifier le devis">${ICON.edit}</button></div>`; }
+      const c=it.c; return `<div class="row" style="padding:9px 0"><span class="bar4" style="background:var(--amber)"></span><div class="t" style="white-space:normal"><b style="white-space:normal;font-size:14px">${hiq(c.label||(it.k==="prime"?"Prime":"Commission"),Q)} <span class="tag ${c.sure?"okk":"todo"}">${it.k==="prime"?"Prime":"Commission"}${c.sure?"":" · probable"}</span></b></div><span class="a pos" style="text-align:right;white-space:nowrap">${eur0(it.net)}</span><button class="ibtn" data-act="${it.k==="prime"?"prime-edit":"comm-edit"}" data-id="${c.id}" aria-label="Modifier">${ICON.edit}</button></div>`; }).join("");
   }
   return h+`<p class="muted" style="font-size:12px;margin:10px 0 0">Total de chaque paie = commissions des contrats signés + primes + commissions saisies à la main. Le budget est celui du mois qui suit la paie.</p></section>`;
 }
@@ -1417,12 +1432,14 @@ function dealStat(d){ const ls=d.lines||[]; if(!d.signed) return "ns"; return (l
 function vContrats(){
   const R=cRates(), M=m=>mLabel(m).split(" ")[0].toLowerCase(), F=state.dealF||"all", all=(S().deals||[]).slice();
   const chips=[["all","Tous"],["sp","Signés, planifiés"],["snp","Signés, non planifiés"],["ns","Non signés"]];
-  const L=all.filter(d=>F==="all"||dealStat(d)===F);
+  const DQ=state.dealQ||"";
+  const L=all.filter(d=>(F==="all"||dealStat(d)===F)&&qmatch(DQ,d.name,...(d.lines||[]).map(l=>l.what||"")));
   const net=d=>(d.lines||[]).reduce((a,l)=>a+lineBrut(l)*R.net,0);
   const info=d=>{ const ls=d.lines||[], mks=[...new Set(ls.filter(l=>l.mk).map(l=>linePaie(l)))].sort(); if(!ls.length) return "aucune ligne"; if(!d.signed) return mks.length&&ls.every(l=>l.mk)?"planifié · paie de "+mks.map(M).join(", "):"pas encore de mois"; return ls.every(l=>l.mk)?"planifié · paie de "+mks.map(M).join(", "):ls.some(l=>l.mk)?"en partie planifié":"pas encore de mois"; };
   return `<section class="card"><div class="ch"><h2>Mes contrats</h2><span class="s">${all.length} contrat${all.length>1?"s":""}</span></div>
+   ${srchBox("d-q",DQ,"Chercher un contrat (ex. Mont Blanc)")}${DQ.trim()?`<div class="muted" style="font-size:12.5px;margin-bottom:6px"><b>${L.length} contrat${L.length>1?"s":""}</b> trouvé${L.length>1?"s":""} pour « ${esc(DQ)} »</div>`:""}
    <div class="seg" role="tablist" style="margin-bottom:8px;flex-wrap:wrap">${chips.map(c=>`<button style="font-size:11.5px;padding:8px 6px" class="${F===c[0]?"on":""}" data-act="deal-f" data-v="${c[0]}">${c[1]}</button>`).join("")}</div>
-   ${L.length?L.map(d=>`<div class="row" style="padding:9px 0"><div class="t" style="white-space:normal"><b style="white-space:normal;font-size:14px">${esc(d.name)} <span class="tag ${d.signed?"okk":"todo"}">${d.signed?"Signé":"Non signé"}</span></b><small style="white-space:normal">${esc(info(d))}</small></div><span class="a pos" style="text-align:right;white-space:nowrap">${eur0(net(d))}</span><div style="display:flex;gap:4px"><button class="btn sm" style="height:30px;padding:0 9px;font-size:12.5px" data-act="dv-open" data-d="${d.id}">Ouvrir</button>${state.confirm==="deal-"+d.id?`<button class="confirm" data-act="deal-del" data-id="${d.id}">Supprimer ?</button>`:`<button class="ibtn" data-act="ask" data-key="deal-${d.id}" aria-label="Supprimer le contrat">${ICON.del}</button>`}</div></div>`).join(""):'<p class="muted" style="font-size:13px">Aucun contrat dans ce filtre.</p>'}
+   ${L.length?L.map(d=>`<div class="row" style="padding:9px 0"><div class="t" style="white-space:normal"><b style="white-space:normal;font-size:14px">${hiq(d.name,DQ)} <span class="tag ${d.signed?"okk":"todo"}">${d.signed?"Signé":"Non signé"}</span></b><small style="white-space:normal">${esc(info(d))}</small></div><span class="a pos" style="text-align:right;white-space:nowrap">${eur0(net(d))}</span><div style="display:flex;gap:4px"><button class="btn sm" style="height:30px;padding:0 9px;font-size:12.5px" data-act="dv-open" data-d="${d.id}">Ouvrir</button>${state.confirm==="deal-"+d.id?`<button class="confirm" data-act="deal-del" data-id="${d.id}">Supprimer ?</button>`:`<button class="ibtn" data-act="ask" data-key="deal-${d.id}" aria-label="Supprimer le contrat">${ICON.del}</button>`}</div></div>`).join(""):'<p class="muted" style="font-size:13px">Aucun contrat dans ce filtre.</p>'}
    <p class="muted" style="font-size:12px;margin:8px 0 0">Supprimer un contrat enlève aussi ses lignes et ses commissions prévues. C'est définitif.</p></section>`;
 }
 const DV_SOFTS={"Rubis Santé":["GEF N1","GEF N2","PMT","HL7 ADT Identité"],"Rubis Brancardage":["HL7 ADT Identité","HL7 SIU RDV Bloc","HL7 SIU RDV Imagerie"],"Rubis Transporteur":[],"Rubis Urgences":[]};
@@ -2728,6 +2745,8 @@ document.addEventListener("click",e=>{
     case "annee-tog": state.anneeOpen=!state.anneeOpen; render(); break;
     case "annee-mois": state.anneeMk=t.dataset.v; render(); break;
     case "annee-filt": state.anneeFilt=t.dataset.v; render(); break;
+    case "paie-f": state.paieF=t.dataset.v; render(); break;
+    case "paie-tog": { const k=t.dataset.k; state.paieOpen=Object.assign({},state.paieOpen,{[k]:!(state.paieOpen||{})[k]}); render(); break; }
     case "bilan-tog": state.bilanOpen=!state.bilanOpen; render(); break;
     case "gw-list": state.gwList=!state.gwList; render(); break;
     case "gw-grp": { state.gwG=state.gwG||{}; state.gwG[t.dataset.g]=!state.gwG[t.dataset.g]; render(); break; }
@@ -2890,6 +2909,7 @@ document.addEventListener("change",e=>{
   if(el.dataset.tkline!=null&&state.ticket){ state.ticket.items[Number(el.dataset.tkline)].c=el.value; render(); return; }
   if(["pr-type","pr-zone","pr-nuits","pr-amt","pr-date"].includes(el.id)){ const fp=state.proForm=Object.assign(state.proForm||{},{type:$("#pr-type").value,zone:$("#pr-zone").value,nuits:parseInt(($("#pr-nuits")||{}).value)||1,amt:$("#pr-amt").value,remb:$("#pr-remb").value,d:$("#pr-date").value,label:$("#pr-label").value});
     if(el.id==="pr-date"){ fp.paie=paieFor(fp.d); $("#pr-paie").value=fp.paie; } $("#pr-nuits-w").hidden=fp.type!=="hotel"; $("#pr-bareme").textContent=baremeTxt(fp.type,fp.zone,fp.nuits,parseAmt(fp.amt)); }
+  if(el.dataset.paiemk!=null){ state.paieF=el.value||"all"; render(); return; }
   if(el.dataset.budstart!=null){ S().prefs.budStart=el.value; saveSettings(); render(); return; }
   if(el.dataset.plafond){ const k=el.dataset.plafond; const raw=el.value.trim(); const P=S().plafonds=S().plafonds||{}; const cur=P[k];
     if(raw===""){ delete P[k]; } else { const v=parseAmt(raw); if(!isFinite(v)||v<0){ toast("Montant invalide"); render(); return; }
@@ -2908,6 +2928,7 @@ document.addEventListener("change",e=>{ const id=e.target.id; if(id==="o-inst"){
 document.addEventListener("input",e=>{ const id=e.target.id; if(id==="o-amt"||id==="o-inst-n"||id==="o-date") instPrevHtml(); });
 document.addEventListener("input",e=>{
   if(e.target.id==="cat-q"){ state.catQ=e.target.value; const L=$("#catList"); if(L) L.innerHTML=catListHtml(); return; }
+  if(e.target.id==="p-q"||e.target.id==="d-q"){ const id=e.target.id; if(id==="p-q") state.paieQ=e.target.value; else state.dealQ=e.target.value; const pos=e.target.selectionStart; render(); const el=$("#"+id); if(el){ el.focus(); try{el.setSelectionRange(pos,pos);}catch(_){} } }
   if(e.target.id==="f-q"){ state.filter.q=e.target.value; const pos=e.target.selectionStart; render(); const el=$("#f-q"); if(el){ el.focus(); try{el.setSelectionRange(pos,pos);}catch(_){} } }
 });
 function dvSync(el){ const dv=state.dv; if(!dv||!el.dataset||!el.dataset.dv) return false; const f=el.dataset.dv;
