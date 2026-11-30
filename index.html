@@ -533,9 +533,9 @@ function projection(n,withProbable){
   rest+=G0.det.todo+Math.max(0,G0.epa.plaf-G0.epa.spent)+Math.max(0,(G0.tax.plaf||0)-G0.tax.spent,G0.tax.todo);
   // les achats carte du mois sont déjà dans "spent" mais pas encore débités : on les retire du solde
   let cardPending=0; if(!cardSettled(m0)) cardPending=-cardCycle(m0).val;
-  const nd0=paieRecue(m0)?0:ndfDue(m0,true); let B=bal-cardPending-rest+(paieRecue(m0)?0:netFixe+commsOf(m0,withProbable)+nd0);
-  const rows=[{mk:m0,B,inc:paieRecue(m0)?0:netFixe+commsOf(m0,withProbable)+nd0,out:G0.total}];
-  for(let i=1;i<=n;i++){ const mk=addM(m0,i), G=planGroups(mk), inc=netFixe+commsOf(mk,withProbable)+ndfDue(mk,i===1&&paieRecue(m0)); B=B-G.total+inc; rows.push({mk,B,inc,out:G.total}); }
+  const nd0=paieRecue(m0)?0:ndfDue(m0,true); let B=bal-cardPending-rest+(paieRecue(m0)?0:netFixe+commsOf(m0,withProbable)+nd0)+pendCr(m0);
+  const rows=[{mk:m0,B,inc:(paieRecue(m0)?0:netFixe+commsOf(m0,withProbable)+nd0)+pendCr(m0),out:G0.total}];
+  for(let i=1;i<=n;i++){ const mk=addM(m0,i), G=planGroups(mk), inc=netFixe+commsOf(mk,withProbable)+ndfDue(mk,i===1&&paieRecue(m0))+pendCr(mk); B=B-G.total+inc; rows.push({mk,B,inc,out:G.total}); }
   return rows;
 }
 // ---- point bas du mois : prélèvements hors carte avant la paie
@@ -547,12 +547,13 @@ function lowPoint(mk,start){
 }
 function bar(ratio){ const over=ratio>1; return `<div class="track" style="height:9px"><i style="width:${Math.min(100,Math.max(0,ratio*100))}%;background:${over?"var(--coral)":"var(--mint)"}"></i></div>`; }
 function budgetFor(key){ const b=S().budgets||{}; return (key in b)?Number(b[key]):null; }
+function pendCr(mk){ return r2(opsOf(mk).filter(o=>o.wait&&o.amt>0).reduce((a,o)=>a+o.amt,0)); }
 function accBalance(a){
   if(a.balance==null) return null;
   let v=Number(a.balance);
   if(a.type==="courant"){
     for(const mk of allMonths()){ if(mk<mkOf(a.balanceDate||"0000-00")) continue;
-      for(const o of opsOf(mk)){ if(o.acc===a.id && o.d>a.balanceDate && (o.sub!=="Règlement carte"||o.manualReg) && !o.imported && !o.inBal && !o.card) v+=o.amt; } }
+      for(const o of opsOf(mk)){ if(o.acc===a.id && o.d>a.balanceDate && (o.sub!=="Règlement carte"||o.manualReg) && !o.imported && !o.inBal && !o.card && !o.wait) v+=o.amt; } }
   }
   return Math.round(v*100)/100;
 }
@@ -630,13 +631,14 @@ function recvRows(L){ return L.map(x=>x.act==="health-ok"?hrRow(x):`<div class="
 function vRecevoir(){ const L=recvItems(), tot=L.reduce((a,x)=>a+x.amt,0);
   return `<section class="card"><div class="ch"><h2>À recevoir</h2><span class="s">${L.length?eur(tot):""}</span></div>${L.length?recvRows(L)+`<p class="muted" style="font-size:12px;margin:8px 0 0">Touche « Reçu » quand l'argent est arrivé. Pour une avance, l'entrée d'argent est créée toute seule sur ton compte.</p>`:`<p class="muted" style="margin:6px 0">Rien à recevoir pour le moment.</p>`}</section>`; }
 function ptLists(){
-  const m0=nowMk(), L={vu:[],vuRec:[],deb:[],debRec:[],creRec:[],recv:[]};
+  const m0=nowMk(), L={vu:[],vuRec:[],deb:[],debRec:[],creRec:[],recv:[],vir:[]};
   for(const md of [m0,addM(m0,1)]) if(!cardSettled(md)) for(const o of cycleOps(md)){ if(o.spl&&!o.splOrig) continue; if(L.vu.some(x=>x.id===o.id)||L.deb.some(x=>x.id===o.id)) continue; const st=cardState(o); if(st==="saisie") L.vu.push(o); else if(st==="bank") L.deb.push(o); }
   { const today=todayISO(), seen=new Set(); for(const md of [m0,addM(m0,1)]) if(!cardSettled(md)){ const from=addM(md,-1)+"-20", to=md+"-19"; for(const m of [addM(md,-1),md]) for(const x of recStatus(m)){ if(x.paid||!x.r.card||x.amt>=0||x.date<from||x.date>to||x.date>today) continue; const k=x.r.id+"|"+m; if(seen.has(k)) continue; seen.add(k); L.vuRec.push({x,m}); } } }
   for(const x of recStatus(m0)) if(!x.paid&&!x.r.card){ if(x.amt<0) L.debRec.push(x); else if(x.amt>0) L.creRec.push(x); }
   for(const m of allMonths()) for(const o of opsOf(m)){ if(o.pro&&o.pro.status==="attente") L.recv.push({o,m,k:"ndf"}); else if(o.av&&o.av.status==="attente") L.recv.push({o,m,k:"av"}); else if(o.health==="avance") L.recv.push({o,m,k:"san"}); }
+  { const td=todayISO(); for(const m of allMonths()) for(const o of opsOf(m)) if((o.wait||o.waitSav)&&o.d<=td) L.vir.push({o,m}); }
   L.debRecN=L.debRec.filter(x=>x.r.cat!=="cre").length+(L.debRec.some(x=>x.r.cat==="cre")?1:0);
-  L.nDeb=L.vu.length+L.vuRec.length+L.deb.length+L.debRecN; L.nCre=L.creRec.length+L.recv.length; L.nVu=L.vu.length+L.vuRec.length;
+  L.nDeb=L.vu.length+L.vuRec.length+L.deb.length+L.debRecN; L.nCre=L.creRec.length+L.recv.length+L.vir.length; L.nVu=L.vu.length+L.vuRec.length;
   return L;
 }
 function pointCount(){ const L=ptLists(), m0=nowMk(); let n=L.nDeb+L.nCre; const day=Number(todayISO().slice(8)); if((day>=20)&&!cardSettled(m0)) n++; return n; }
@@ -662,6 +664,8 @@ function mvBox(rid,m,date){ const key=rid+"|"+m; const [y,mo]=m.split("-").map(N
   return `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:12.5px">Nouvelle date</span><input class="in" type="date" id="mv-d" value="${date}"  style="width:auto"><button class="ab" data-act="mv-ok" data-rid="${rid}" data-mk="${m}">OK</button><button class="ab" data-act="mv-cancel">Annuler</button>${""}</div>`; }
 function ptRecRow(x,m,lab){ const mn=mm=>mLabel(mm).split(" ")[0].toLowerCase();
   return `<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>${esc(x.r.label)}${instTag(x)}</b><small>${x.moved?"décalé au":"prévu le"} ${Number(x.date.slice(8))} ${esc(mn(m))} · ${esc(catName(x.r.cat))}</small></div><span class="a ${x.amt>0?"pos":""}">${sgn(x.amt)}</span><div style="flex-basis:100%;margin:0 0 6px"><button class="ab" data-act="rec-pay" data-rid="${x.r.id}" data-mk="${m}">${lab}</button>${mvBox(x.r.id,m,x.date)}</div></div>`; }
+function virRow(e){ const o=e.o, dest=o.waitSav?((S().accounts||[]).find(a=>a.id===o.waitSav.id)||{}).name||"le compte":"mon compte courant", v=o.waitSav?o.waitSav.v:o.amt;
+  return `<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>${esc(o.label)}</b><small style="white-space:normal"><span class="bd g" style="margin-left:0">pas encore crédité</span> ${esc(dFr(o.d).slice(0,5))} · ${esc(o.sub||"")}</small></div><span class="a pos">${sgn(v)}</span><div style="flex-basis:100%;margin:0 0 6px"><button class="ab" data-act="vir-ok" data-mk="${e.m}" data-id="${o.id}">Crédité sur ${esc(dest)}</button></div></div>`; }
 function vPtList(k){
   const L=ptLists(), m0=nowMk(); let h=`<section class="card">`; const empty='<p class="muted" style="font-size:13px;margin:6px 0">Rien à pointer ici.</p>';
   if(k==="vu"){ h+=`<div class="ch"><h2>Vu sur mon relevé ?</h2><span class="s">${L.vu.length+L.vuRec.length} à confirmer</span></div><p class="muted" style="font-size:12.5px;margin:0 0 6px">Abonnements et achats saisis par toi, pas encore retrouvés sur ton relevé de carte.</p>`+(L.vu.length||L.vuRec.length?L.vuRec.map(e=>`<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>${esc(e.x.r.label)}${instTag(e.x)}</b><small style="white-space:normal">abonnement carte · ${e.x.moved?"décalé au":"prévu le"} ${Number(e.x.date.slice(8))} ${esc(mLabel(e.m).split(" ")[0].toLowerCase())}</small></div><span class="a">${sgn(e.x.amt)}</span><div style="flex-basis:100%;margin:0 0 6px"><button class="ab" data-act="rec-pay" data-seen="1" data-rid="${e.x.r.id}" data-mk="${e.m}">Je le vois sur mon relevé</button>${mvBox(e.x.r.id,e.m,e.x.date)}</div></div>`).join("")+L.vu.map(o=>ptBuyRow(o,"vu")).join(""):empty)
@@ -672,7 +676,7 @@ function vPtList(k){
     h+=oth.map(x=>ptRecRow(x,m0,"Débité sur mon compte")).join("");
     if(cre.length) h+=`<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>Mensualités de crédits (${cre.length})</b></div><span class="a">${sgn(cre.reduce((a,x)=>a+x.amt,0))}</span><div style="flex-basis:100%;margin:0 0 6px"><button class="ab" data-act="rec-pay-all" data-rids="${cre.map(x=>x.r.id).join(",")}" data-mk="${m0}">Tout pointer</button></div></div>`;
     if(!L.nDeb) h+=empty; }
-  else { h+=`<div class="ch"><h2>À pointer en crédit</h2><span class="s">${L.nCre}</span></div>`+L.creRec.map(x=>ptRecRow(x,m0,"Reçu")).join("")+L.recv.map(e=>`<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>${esc(e.o.label)}</b><small>${e.k==="ndf"?"note de frais, paie "+esc(deM(e.o.pro.paie,true)):e.k==="av"?"avance"+(e.o.av.partial?", remboursement partiel":""):"avance remboursable"}</small></div><span class="a pos" style="white-space:nowrap">${e.k==="ndf"?`<input class="in num" style="display:inline;width:84px;height:30px;padding:0 6px;text-align:right" inputmode="decimal" data-ndfremb="${e.o.id}" data-mk="${e.m}" value="${String(Number(e.o.pro.remb||-e.o.amt)).replace(".",",")}" aria-label="Montant remboursé"> €`:eur(e.k==="av"?Number(e.o.av.remb):-e.o.amt)}</span><div style="flex-basis:100%;margin:0 0 6px"><button class="ab" data-act="${e.k==="ndf"?"ndf-recu":e.k==="av"?"av-recu":"health-ok"}" data-mk="${e.m}" data-id="${e.o.id}">C'est reçu</button></div></div>`).join("")+(L.nCre?"":empty); }
+  else { h+=`<div class="ch"><h2>À pointer en crédit</h2><span class="s">${L.nCre}</span></div>`+L.creRec.map(x=>ptRecRow(x,m0,"Reçu")).join("")+L.vir.map(virRow).join("")+L.recv.map(e=>`<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>${esc(e.o.label)}</b><small>${e.k==="ndf"?"note de frais, paie "+esc(deM(e.o.pro.paie,true)):e.k==="av"?"avance"+(e.o.av.partial?", remboursement partiel":""):"avance remboursable"}</small></div><span class="a pos" style="white-space:nowrap">${e.k==="ndf"?`<input class="in num" style="display:inline;width:84px;height:30px;padding:0 6px;text-align:right" inputmode="decimal" data-ndfremb="${e.o.id}" data-mk="${e.m}" value="${String(Number(e.o.pro.remb||-e.o.amt)).replace(".",",")}" aria-label="Montant remboursé"> €`:eur(e.k==="av"?Number(e.o.av.remb):-e.o.amt)}</span><div style="flex-basis:100%;margin:0 0 6px"><button class="ab" data-act="${e.k==="ndf"?"ndf-recu":e.k==="av"?"av-recu":"health-ok"}" data-mk="${e.m}" data-id="${e.o.id}">C'est reçu</button></div></div>`).join("")+(L.nCre?"":empty); }
   return h+`</section>`;
 }
 /* ---------- DIVISER UNE DÉPENSE ---------- */
@@ -729,7 +733,7 @@ function epaDetail(mk){
    +`</details>`; }
 function opRow(o,mk,showDate){
   const k=kindOf(o.cat), key=mk+"|"+o.id, conf=state.confirm===key;
-  const tags=(o.fixed?'<span class="tag fix">fixe</span>':"")+(k==="neu"?'<span class="tag neu">neutre</span>':o.hors?'<span class="tag neu">hors budget</span>':"")+(o.av&&o.av.status==="attente"?'<span class="tag todo">avance en attente</span>':o.av?'<span class="tag okk">avance remboursée</span>':"")+(o.health==="avance"?'<span class="tag todo">avance remboursable</span>':o.health==="rembourse"?'<span class="tag todo">remboursable</span>':o.health==="rembourse_ok"?'<span class="tag okk">remboursé</span>':"")+(o.todoPaie?'<span class="tag todo">à détailler</span>':"");
+  const tags=((o.wait||o.waitSav)?'<span class="tag neu">pas encore crédité</span>':"")+(o.fixed?'<span class="tag fix">fixe</span>':"")+(k==="neu"?'<span class="tag neu">neutre</span>':o.hors?'<span class="tag neu">hors budget</span>':"")+(o.av&&o.av.status==="attente"?'<span class="tag todo">avance en attente</span>':o.av?'<span class="tag okk">avance remboursée</span>':"")+(o.health==="avance"?'<span class="tag todo">avance remboursable</span>':o.health==="rembourse"?'<span class="tag todo">remboursable</span>':o.health==="rembourse_ok"?'<span class="tag okk">remboursé</span>':"")+(o.todoPaie?'<span class="tag todo">à détailler</span>':"");
   const cls=o.amt>0?"pos":"";
   const nm=isCardLate(o), cs=cardState(o);
   const cmL=cs?mLabel(cardMk(o)).split(" ")[0].toLowerCase():"";
@@ -743,7 +747,7 @@ function opRow(o,mk,showDate){
   return `<div class="row ${nm?"nextm":""}" ${splUndoRow?'style="flex-wrap:wrap"':""}><span class="bar4" style="background:${catColor(o.cat)}"></span>
    <div class="t"><b>${esc(o.label)}${tags}${splTag}</b><small${tagPro||tagNm?' style="white-space:normal;overflow:visible;text-overflow:clip"':""}>${esc(catName(o.cat))}${o.sub?" · "+esc(o.sub):""}${showDate?" · "+esc(dayLabel(o.d)):""}${o.note?" · "+esc(o.note):""}${tagPro?"<br>"+tagPro:""}${tagNm?(tagPro?" ":"<br>")+tagNm:""}</small></div>
    <span class="a ${cls}" style="${k==="neu"&&!o.pro?"opacity:.55":""}">${sgn(o.amt)}</span>
-   ${cs&&!conf&&!cardSettled(cardMk(o))?dckBtn(o,mk):""}${conf?`<button class="confirm" data-act="del-op" data-mk="${mk}" data-id="${o.id}">Supprimer ?</button>`:`<button class="ibtn" data-act="edit-op" data-mk="${mk}" data-id="${o.id}" aria-label="Modifier">${ICON.edit}</button><button class="ibtn" data-act="ask" data-key="${key}" aria-label="Supprimer">${ICON.del}</button>${splBtn}`}${splUndoRow}</div>${splitForm(o,mk)}`;
+   ${cs&&!conf&&!cardSettled(cardMk(o))?dckBtn(o,mk):""}${conf?`<button class="confirm" data-act="del-op" data-mk="${mk}" data-id="${o.id}">Supprimer ?</button>`:`<button class="ibtn" data-act="edit-op" data-mk="${mk}" data-id="${o.id}" aria-label="Modifier">${ICON.edit}</button><button class="ibtn" data-act="ask" data-key="${key}" aria-label="Supprimer">${ICON.del}</button>${(o.amt>0&&!o.wait&&!o.imported&&(o.cat==="epa"||(o.cat==="neu"&&o.sub==="Virements internes")))?`<button class="ab" data-act="op-wait" data-mk="${mk}" data-id="${o.id}" title="Pas encore arrivé sur mon compte">Pas encore crédité ?</button>`:""}${splBtn}`}${splUndoRow}</div>${splitForm(o,mk)}`;
 }
 function banner(){
   let h="";
@@ -797,7 +801,7 @@ function debitsData(){
   const plan=fixedPlan(m0); const pend=plan.list.filter(x=>!x.paid&&x.amt<0);
   const sal=plan.list.find(x=>!x.paid&&x.amt>0&&kindOf(x.r.cat)==="rev");
   const payPending=!paieRecue(m0)&&!!sal;
-  const incPlan=payPending?plan.list.filter(x=>!x.paid&&x.amt>0).reduce((a,x)=>a+(x===sal?netFixeNow():x.amt),0):0;
+  const incPlan=(payPending?plan.list.filter(x=>!x.paid&&x.amt>0).reduce((a,x)=>a+(x===sal?netFixeNow():x.amt),0):0)+pendCr(m0);
   const incExtra=payPending?r2(commsOf(m0,false)+ndfDue(m0,true)):0;
   const payTot=r2(incPlan+incExtra), cardPart=settled?0:c1.val;
   const pendNC=pend.filter(x=>!x.r.card), pendCard=settled?[]:cardRecWin(m0);
@@ -831,7 +835,7 @@ function vHome(){
   const plan=fixedPlan(m0); const pend=plan.list.filter(x=>!x.paid&&x.amt<0); const pendTot=pend.reduce((a,x)=>a+x.amt,0);
   const sal=plan.list.find(x=>!x.paid&&x.amt>0&&kindOf(x.r.cat)==="rev");
   const payPending=!paieRecue(m0)&&!!sal;
-  const incPlan=payPending?plan.list.filter(x=>!x.paid&&x.amt>0).reduce((a,x)=>a+(x===sal?netFixeNow():x.amt),0):0;
+  const incPlan=(payPending?plan.list.filter(x=>!x.paid&&x.amt>0).reduce((a,x)=>a+(x===sal?netFixeNow():x.amt),0):0)+pendCr(m0);
   const incExtra=payPending?r2(commsOf(m0,false)+ndfDue(m0,true)):0;
   const payTot=r2(incPlan+incExtra);
   const cardPart=settled?0:c1.val;
@@ -1072,6 +1076,7 @@ function vOpsSaisir(){
      <div class="fld"><label for="vir-amt">Montant (€)</label><input class="in num" id="vir-amt" inputmode="decimal" placeholder="0,00" required></div>
      <div class="fld"><label for="vir-date">Date</label><input class="in" type="date" id="vir-date" value="${defDate}"></div>
      <div class="fld"><label for="vir-label">Motif</label><input class="in" id="vir-label" placeholder="Ex. fonds d'urgence"></div>
+     <div class="fld" style="grid-column:1/-1"><label><input type="checkbox" id="vir-ok"> <b>Crédité sur le compte de destination ?</b></label><small class="muted" style="display:block;margin:2px 0 0 22px;white-space:normal">Laisse décoché tant que l'argent n'est pas arrivé : le solde ne bouge pas, et tu le pointeras plus tard dans « Opérations à pointer ». Le budget du mois, lui, en tient compte dès maintenant.</small></div>
      <button class="btn pri" type="submit">Enregistrer le virement</button></form>
      <p class="muted" style="font-size:12.5px;margin:10px 0 0">Un virement vers un livret ou un placement compte comme de l'épargne, et le solde du livret est mis à jour. Un virement depuis un livret compte comme de l'épargne reprise. Entre deux comptes courants, c'est neutre.</p></section>`;
     return h;
@@ -1115,7 +1120,7 @@ function vPayeForm(){
 function vOps(){
   const L=ptLists(); let t=state.editId?"saisir":(state.opsTab||"saisir"); if(t==="pointer") t="deb";
   const mk=state.month;
-  let h=`<div class="optabs" role="tablist">${[["saisir","Saisir",""],["recevoir","À recevoir",recvItems().length],["vu","Vu sur mon relevé ?",L.nVu],["deb","Prélèvements à pointer",L.nDeb],["mois","Opérations du mois",""]].map(([k,l,n])=>`<button data-optab="${k}" class="${t===k?"on":""}" role="tab" aria-selected="${t===k}">${l}${n!==""?` <span class="cnt">${n}</span>`:""}</button>`).join("")}</div>`;
+  let h=`<div class="optabs" role="tablist">${[["saisir","Saisir",""],["recevoir","À recevoir",recvItems().length],["vu","Vu sur mon relevé ?",L.nVu],["deb","Opérations à pointer",L.nDeb+L.nCre],["mois","Opérations du mois",""]].map(([k,l,n])=>`<button data-optab="${k}" class="${t===k?"on":""}" role="tab" aria-selected="${t===k}">${l}${n!==""?` <span class="cnt">${n}</span>`:""}</button>`).join("")}</div>`;
   if(t==="recevoir") return banner()+h+vRecevoir();
   if(t==="deb") return banner()+h+debitsLine()+vPointer(nowMk());
   if(t==="vu") return banner()+h+debitsLine()+vPtList("vu",true);
@@ -1467,8 +1472,8 @@ function vDevis(){
    <div class="fld"><label style="font-size:12px">Nom du contrat (client)</label><input class="in" data-dv="name" value="${esc(dv.name)}" placeholder="Ex. CH Carcassonne"></div>
    <div class="fld"><label style="font-size:12px">Contrat</label><select class="in" data-dv="signed"><option value="1" ${dv.signed?"selected":""}>Signé</option><option value="0" ${dv.signed?"":"selected"}>À signer</option></select></div>
    ${blocks}
-   ${hide?`<div style="margin-top:14px"><button class="btn sm" style="border-color:#38BDF8;color:#38BDF8" data-act="dv-detail">Détailler le contrat (licence, installation, formation…)</button></div>`:`<div style="margin-top:14px"><button class="btn sm" style="border-color:#38BDF8;color:#38BDF8" data-act="dv-add-soft">+ Ajouter un logiciel (une autre licence)</button></div>`}
-   ${legacy.length?`<div style="border-top:1px solid var(--line);margin-top:14px;padding-top:10px"><div style="font-size:13px;font-weight:800;color:#38BDF8;text-transform:uppercase;letter-spacing:.02em;margin-bottom:4px">Contrat déjà enregistré</div>${legacy.map(l=>{ const mv=(dv.lmk&&dv.lmk[l.id]!=null)?dv.lmk[l.id]:(l.mk||""); return `<div style="padding:6px 0"><div class="row" style="padding:2px 0"><div class="t" style="white-space:normal"><b style="font-weight:400;white-space:normal;font-size:13px">${esc(l.what||"Facturation")}</b></div><button class="ibtn" data-act="line-del" data-d="${D.id}" data-l="${l.id}" aria-label="Supprimer la ligne">${ICON.del}</button></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0">${Number(l.brut)>0?`<div class="fld" style="margin:0;grid-column:1/-1"><label style="font-size:12px">Commission brute saisie (€)</label><input class="in num" inputmode="decimal" data-dv="lbrut" data-id="${l.id}" value="${esc(String(dvLv(l,"brut")).replace(".",","))}"></div>`:`<div class="fld" style="margin:0"><label style="font-size:12px">Licence (€ par mois)</label><input class="in num" inputmode="decimal" data-dv="llic" data-id="${l.id}" value="${esc(String(dvLv(l,"lic")).replace(".",","))}" placeholder="0"></div><div class="fld" style="margin:0"><label style="font-size:12px">One shot (€)</label><input class="in num" inputmode="decimal" data-dv="los" data-id="${l.id}" value="${esc(String(dvLv(l,"os")).replace(".",","))}" placeholder="0"></div>`}</div><div class="fld" style="margin:4px 0 0"><label style="font-size:12px">Facturé en</label><div style="display:flex;gap:6px;align-items:center"><input class="in" type="month" data-dv="lmk" data-id="${l.id}" value="${esc(mv)}" style="flex:1;min-width:0">${mv?`<button class="btn sm" type="button" style="height:36px;padding:0 9px;font-size:12px" data-act="dv-clear-l" data-id="${l.id}">Sans mois</button>`:'<span class="muted" style="font-size:12px">sans mois</span>'}</div></div></div>`; }).join("")}${dv.ref?'<div class="muted" style="font-size:12px;margin-top:6px">Tu peux changer le mois ci-dessus, ou détailler le contrat ci-dessous : le total validé ne bouge pas tant que la répartition est correcte.</div>':""}</div>`:""}
+   ${hide?`<div style="margin-top:14px"><div class="muted" style="font-size:12.5px;margin-bottom:6px">Pour facturer la licence, l'installation et la formation sur des mois différents :</div><button class="btn sm" style="border-color:#38BDF8;color:#38BDF8;height:auto;min-height:40px;padding:8px 12px;white-space:normal;width:100%;line-height:1.3" data-act="dv-detail">Répartir par mois : licence, installation, formation</button></div>`:`<div style="margin-top:14px"><button class="btn sm" style="border-color:#38BDF8;color:#38BDF8" data-act="dv-add-soft">+ Ajouter un logiciel (une autre licence)</button></div>`}
+   ${legacy.length?`<div style="border-top:1px solid var(--line);margin-top:14px;padding-top:10px"><div style="font-size:13px;font-weight:800;color:#38BDF8;text-transform:uppercase;letter-spacing:.02em;margin-bottom:4px">Contrat déjà enregistré</div>${legacy.map(l=>{ const mv=(dv.lmk&&dv.lmk[l.id]!=null)?dv.lmk[l.id]:(l.mk||""); return `<div style="padding:6px 0"><div class="row" style="padding:2px 0"><div class="t" style="white-space:normal"><b style="font-weight:400;white-space:normal;font-size:13px">${esc(l.what||"Facturation")}</b></div><button class="ibtn" data-act="line-del" data-d="${D.id}" data-l="${l.id}" aria-label="Supprimer la ligne">${ICON.del}</button></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0">${Number(l.brut)>0?`<div class="fld" style="margin:0;grid-column:1/-1"><label style="font-size:12px">Commission brute saisie (€)</label><input class="in num" inputmode="decimal" data-dv="lbrut" data-id="${l.id}" value="${esc(String(dvLv(l,"brut")).replace(".",","))}"></div>`:`<div class="fld" style="margin:0"><label style="font-size:12px">Licence (€ par mois)</label><input class="in num" inputmode="decimal" data-dv="llic" data-id="${l.id}" value="${esc(String(dvLv(l,"lic")).replace(".",","))}" placeholder="0"></div><div class="fld" style="margin:0"><label style="font-size:12px">One shot (€)</label><input class="in num" inputmode="decimal" data-dv="los" data-id="${l.id}" value="${esc(String(dvLv(l,"os")).replace(".",","))}" placeholder="0"></div>`}</div><div class="fld" style="margin:4px 0 0"><label style="font-size:12px">Facturé en</label><div style="display:flex;gap:6px;align-items:center"><input class="in" type="month" data-dv="lmk" data-id="${l.id}" value="${esc(mv)}" style="flex:1;min-width:0">${mv?`<button class="btn sm" type="button" style="height:36px;padding:0 9px;font-size:12px" data-act="dv-clear-l" data-id="${l.id}">Sans mois</button>`:'<span class="muted" style="font-size:12px">sans mois</span>'}</div></div></div>`; }).join("")}${dv.ref?'<div class="muted" style="font-size:12px;margin-top:6px">Tu peux changer le mois ci-dessus, ou répartir le contrat avec le bouton bleu : le total validé ne bouge pas tant que la répartition est correcte.</div>':""}</div>`:""}
    <div id="dvRec">${dvRecHtml()}</div>
    <div style="background:rgba(255,255,255,.04);border-radius:14px;padding:10px 12px;margin-top:14px"><div class="muted" style="font-size:12px;margin-bottom:4px">Ce que ça donne, mois par mois</div><div id="dvSum">${hide?"<p class='muted' style='font-size:12.5px;margin:0'>Change les montants ou le mois ci-dessus, puis enregistre.</p>":dvSumHtml()}</div></div>
    <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="dv-save">Enregistrer le devis</button><button class="btn" data-act="dv-cancel">Annuler</button>${D?(state.confirm==="deal|"+D.id?`<button class="confirm" data-act="deal-del" data-id="${D.id}">Supprimer le contrat ?</button>`:`<button class="ibtn" data-act="ask" data-key="deal|${D.id}" aria-label="Supprimer le contrat">${ICON.del}</button>`):""}</div></section>`;
@@ -1523,8 +1528,9 @@ function budBilan(mk){
   const salOps=budgetOps(mk).filter(o=>o.cat==="rev"&&/Salaire|Acompte|Primes/.test(o.sub||""));
   const salaire=salOps.length?salOps.reduce((a,o)=>a+o.amt,0):netFixe+commsOf(addM(mk,-1),false);
   const G=planGroups(mk), spent=G.ess.spent+G.non.spent+G.det.spent, todo=G.ess.todo+G.non.todo+G.det.todo;
-  const T=G.tax, tax=(salOps.length&&T.spent>0)?T.spent:Math.max(T.plaf||0,T.spent), recu=salaire-tax;
-  return {G,salaire,tax,recu,est:!salOps.length,spent,todo,diff:recu-spent-todo};
+  const T=G.tax, tax=(salOps.length&&T.spent>0)?T.spent:Math.max(T.plaf||0,T.spent);
+  const repris=Math.max(0,r2(budgetOps(mk).filter(o=>kindOf(o.cat)==="epa").reduce((a,o)=>a+o.amt,0))), recu=salaire-tax+repris;
+  return {G,salaire,tax,repris,recu,est:!salOps.length,spent,todo,diff:recu-spent-todo};
 }
 function recvCardHtml(){
   const rec=[]; for(const m of allMonths()) for(const o of opsOf(m)){ if(o.pro&&o.pro.status==="attente") rec.push({o,m,k:"ndf"}); else if(o.av&&o.av.status==="attente") rec.push({o,m,k:"av"}); else if(o.health==="avance") rec.push({o,m,k:"san"}); }
@@ -1567,6 +1573,7 @@ function vBudgetMonth(mk){
   const baseHtml=`<section class="card"><div class="ch"><h2>Argent arrivé sur mon compte</h2><span class="s">base de tous les pourcentages</span></div>
    <div class="row"><div class="t"><b style="font-weight:400" class="muted">Revenus avant impôt</b><small>${BB.est?"estimés : net fixe + commissions sûres":"paie reçue, commissions comprises"}</small></div><span class="a num" style="font-size:16px;font-weight:700">${eur0(salaire)}</span></div>
    <div class="row"><div class="t"><b style="font-weight:400" class="muted">Impôt prélevé à la source</b></div><span class="a num neg" style="font-size:16px;font-weight:700">− ${eur0(tax)}</span></div>
+   ${BB.repris>0?`<div class="row"><div class="t"><b style="font-weight:400" class="muted">Repris sur mon épargne</b></div><span class="a num pos" style="font-size:16px;font-weight:700">+ ${eur0(BB.repris)}</span></div>`:""}
    <div class="row" style="border-top:1px solid var(--line)"><div class="t"><b>Reçu sur le compte</b></div><span class="a num" style="font-size:20px;font-weight:700;color:#38BDF8">${eur0(recu)}</span></div>
    <p class="muted" style="font-size:12px;margin:6px 0 0">L'impôt n'est plus compté dans « Essentiel » : il est suivi plus bas, dans « Mes impôts ».</p></section>`;
   const taxHtml=`<section class="card"><div class="ch"><h2>Mes impôts</h2><span class="s">suivi à part, hors des 50 / 30 / 20</span></div>
@@ -1692,7 +1699,7 @@ function vPointer(mk){
   let hRel="", hPre="";
   const sec=(t,r)=>`<div class="avh"><b>${t}</b><span>${r||""}</span></div>`;
   const L=ptLists(), cardTodo=cardAllOps().sort((a,b)=>b.d.localeCompare(a.d));
-  let h=`<section class="card av"><div class="ch"><h2>Prélèvements à pointer</h2><span class="s">${L.nDeb} à confirmer</span></div><p class="muted" style="font-size:12.5px;margin:0 0 4px">Quand un prélèvement (loyer, électricité, crédit…) est passé sur ta banque, touche son ✓ : il est enregistré et ton solde du compte courant baisse du montant. Les achats par carte, eux, se pointent plus bas.</p>`;
+  let h=`<section class="card av"><div class="ch"><h2>Opérations à pointer</h2><span class="s">${L.nDeb} à confirmer</span></div><p class="muted" style="font-size:12.5px;margin:0 0 4px">Quand un prélèvement (loyer, électricité, crédit…) est passé sur ta banque, touche son ✓ : il est enregistré et ton solde du compte courant baisse du montant. Les achats par carte, eux, se pointent plus bas.</p>`;
   const cardHtml=sec("Achats par carte",cardTodo.filter(o=>cardState(o)!=="ok").length+" à cocher")+cardGroupsHtml(cardTodo);
   hRel+=vRecoBox(mk);
   hPre+=`<div class="avs"><span>SUR MON COMPTE</span><span class="num">${eur0(-tAcc)}</span></div>`;
@@ -1723,7 +1730,7 @@ function vPointer(mk){
   const rec=[]; for(const m of allMonths()) for(const o of opsOf(m)){ if(o.pro&&o.pro.status==="attente") rec.push({o,m,k:"ndf"}); else if(o.av&&o.av.status==="attente") rec.push({o,m,k:"av"}); else if(o.health==="avance") rec.push({o,m,k:"san"}); }
   const recTot=rec.reduce((a,e)=>a+(e.k==="ndf"?Number(e.o.pro.remb||-e.o.amt):e.k==="av"?Number(e.o.av.remb):r2(-e.o.amt-hrGot(e.o))),0);
   const credH=L.creRec.map(x=>ptRecRow(x,mk,"Reçu")).join(""); const recH=credH+(rec.length?rec.map(e=>`<div class="row"><div class="t"><b>${esc(e.o.label)}</b><small>${esc(dFr(e.o.d))} · ${e.k==="ndf"?"note de frais, attendue sur la paie "+esc(deM(e.o.pro.paie,true)):e.k==="av"?"avance"+(e.o.av.partial?", remboursement partiel":""):"avance, remboursée par CPAM et mutuelle"}</small></div><span class="a pos" style="white-space:nowrap">${e.k==="ndf"?`<input class="in num" style="display:inline;width:84px;height:30px;padding:0 6px;text-align:right" inputmode="decimal" data-ndfremb="${e.o.id}" data-mk="${e.m}" value="${String(Number(e.o.pro.remb||-e.o.amt)).replace(".",",")}" aria-label="Montant remboursé"> €`:eur(e.k==="av"?Number(e.o.av.remb):-e.o.amt)}</span><button class="ab" data-act="${e.k==="ndf"?"ndf-recu":e.k==="av"?"av-recu":"health-ok"}" data-mk="${e.m}" data-id="${e.o.id}">C'est reçu</button></div>`).join(""):(credH?"":`<p class="muted" style="font-size:13px;margin:6px 0">Rien à recevoir.</p>`));
-  return h+sec("Prélèvements à venir",(mainOth.filter(x=>!x.paid).length+(cre.length&&!creAll?1:0))+" à pointer")+`<div class="avleg"><span><i></i>pas encore passé</span><span><i class="o"></i>passé</span></div>`+hPre+cardHtml+`<details${state.avCard||state.avDebit||state.reco?" open":""} style="margin:10px 0"><summary class="muted" style="cursor:pointer;font-size:13px;padding:6px 0">Relevés de carte : détails et rapprochement avec ton CSV</summary>`+hRel+`</details>`+sec("À recevoir",rec.length?eur(recTot):"")+recH+`<p class="muted" style="font-size:12px;margin:12px 0 0">Comment ça marche : un achat saisi est gris. Quand tu le vois sur ta banque, il devient bleu. Quand le relevé de carte est débité de ton compte, il devient vert.</p></section>`;
+  return h+sec("Prélèvements à venir",(mainOth.filter(x=>!x.paid).length+(cre.length&&!creAll?1:0))+" à pointer")+`<div class="avleg"><span><i></i>pas encore passé</span><span><i class="o"></i>passé</span></div>`+hPre+cardHtml+`<details${state.avCard||state.avDebit||state.reco?" open":""} style="margin:10px 0"><summary class="muted" style="cursor:pointer;font-size:13px;padding:6px 0">Relevés de carte : détails et rapprochement avec ton CSV</summary>`+hRel+`</details>`+(L.vir.length?sec("Entrées à pointer : crédité sur mon compte ?",L.vir.length+" à pointer")+L.vir.map(virRow).join(""):"")+sec("À recevoir",rec.length?eur(recTot):"")+recH+`<p class="muted" style="font-size:12px;margin:12px 0 0">Comment ça marche : un achat saisi est gris. Quand tu le vois sur ta banque, il devient bleu. Quand le relevé de carte est débité de ton compte, il devient vert.</p></section>`;
 }
 const mkNow0=()=>nowMk();
 function grpCatOps(mk,g,x){
@@ -2623,6 +2630,11 @@ document.addEventListener("click",e=>{
     case "rec-amt": state.recAmt={rid:t.dataset.rid,mk:t.dataset.mk}; render(); setTimeout(()=>{ const i=$("#ra-amt"); if(i){ i.focus(); i.select(); } },50); break;
     case "rec-amt-no": state.recAmt=null; render(); break;
     case "inst-edit": state.editRec=t.dataset.id; state.budSeg="rec"; go("budget"); break;
+    case "vir-ok": { const mk=t.dataset.mk, L0=opsOf(mk), o=L0.find(x=>x.id===t.dataset.id); if(!o) break; const td=todayISO();
+      if(o.waitSav){ const B=(S().accounts||[]).find(a=>a.id===o.waitSav.id); if(B){ B.balance=r2((Number(B.balance)||0)+o.waitSav.v); B.balanceDate=td; } delete o.waitSav; setMonthOps(mk,L0); }
+      else { delete o.wait; if(o.d<td){ o.d=td; const nm=mkOf(td); if(nm!==mk){ setMonthOps(mk,L0.filter(x=>x.id!==o.id)); setMonthOps(nm,[...opsOf(nm),o]); } else setMonthOps(mk,L0); } else setMonthOps(mk,L0); }
+      saveSettings(); render(); toast("Crédité, ton solde est à jour"); break; }
+    case "op-wait": { const L0=opsOf(t.dataset.mk), o=L0.find(x=>x.id===t.dataset.id); if(o){ o.wait=true; setMonthOps(t.dataset.mk,L0); saveSettings(); render(); toast("Remis en attente : ton solde est recalculé"); } break; }
     case "gw-list": state.gwList=!state.gwList; render(); break;
     case "gw-grp": { state.gwG=state.gwG||{}; state.gwG[t.dataset.g]=!state.gwG[t.dataset.g]; render(); break; }
     case "gw-vert": state.gwVert=!state.gwVert; render(); break;
@@ -2654,7 +2666,9 @@ document.addEventListener("click",e=>{
     case "dv-new": state.dv=dvNew(); state.dvPick=null; render(); setTimeout(()=>{ const c=$("#dvCard"); if(c) c.scrollIntoView({block:"start"}); },50); break;
     case "deal-f": state.dealF=t.dataset.v; render(); break;
     case "dv-open": { const v=dvOpen(t.dataset.d); if(v){ state.dv=v; state.dvPick=null; render(); setTimeout(()=>{ const c=$("#dvCard"); if(c) c.scrollIntoView({block:"start"}); },50); } break; }
-    case "dv-detail": state.dv.detail=true; render(); break;
+    case "dv-detail": { const dv=state.dv; dv.detail=true; if(dv.ref){ dvRefCalc(); const L=dv.items.find(x=>x.kind==="lic"), I=dv.items.find(x=>x.kind==="inst"), F=dv.items.find(x=>x.kind==="form"); const empty=dv.items.every(x=>!(dvMonthly(x)>0));
+        if(empty){ if(L&&dv.ref.lic>0) L.amt=String(dv.ref.lic).replace(".",","); if(I&&dv.ref.os>0) I.amt=String(dv.ref.os).replace(".",","); if(F) F.auto=true; } }
+      render(); break; }
     case "dv-cancel": state.dv=null; state.dvPick=null; render(); break;
     case "dv-save": dvSave(); break;
     case "dv-pick": state.dvPick=state.dvPick===t.dataset.id?null:t.dataset.id; render(); break;
@@ -2807,6 +2821,8 @@ function dvSync(el){ const dv=state.dv; if(!dv||!el.dataset||!el.dataset.dv) ret
   if(f==="force"){ dv.force=!!el.checked; return true; }
   const it=dv.items.find(x=>x.id===el.dataset.id); if(!it) return true; it[f]=el.value;
   if(f==="soft"){ const keep=new Set(DV_SOFTS[el.value]||[]); const drop=dv.items.filter(x=>x.parent===it.id&&x.kind==="opt"&&!keep.has(x.opt)).map(x=>x.id); dv.items=dv.items.filter(x=>!drop.includes(x.id)&&!drop.includes(x.parent)); state.dvPick=null; render(); return true; }
+  if(f==="amt"&&dv.ref){ if(it.kind==="form") it.auto=false;
+    else if(it.kind==="inst"){ const F=dv.items.find(x=>x.kind==="form"&&x.parent===it.parent&&x.auto); if(F){ const others=dv.items.filter(x=>x.kind!=="lic"&&x.kind!=="opt"&&x.id!==F.id).reduce((a,x)=>a+dvMonthly(x),0); const rest=r2(dv.ref.os-others); F.amt=rest>0?String(rest).replace(".",","):""; const inp=document.querySelector('[data-dv="amt"][data-id="'+F.id+'"]'); if(inp) inp.value=F.amt; } } }
   const sm=$("#dvSum"); if(sm) sm.innerHTML=dvSumHtml(); const rc=$("#dvRec"); if(rc) rc.innerHTML=dvRecHtml(); return true; }
 document.addEventListener("input",e=>{ if(e.target.dataset&&e.target.dataset.dv) dvSync(e.target); });
 document.addEventListener("change",e=>{ const k=e.target.dataset&&e.target.dataset.gwnote; if(k){ const D=gwData(state.month); const x=D[k]=D[k]||{}; x.note=e.target.value; saveSettings(); } });
@@ -2868,11 +2884,12 @@ document.addEventListener("submit",e=>{
     const B=S().accounts.find(x=>x.id===$("#vir-to").value); if(!A||!B||A.id===B.id){ toast("Choisis deux comptes différents"); return; }
     const d=$("#vir-date").value||todayISO(), mk=mkOf(d), lab=$("#vir-label").value.trim();
     const sav=x=>x.type!=="courant"; const subOf=x=>x.id==="av"?"Assurance-vie":x.id==="per"?"PER":x.type==="livret"?"Livrets":"ETF / PEA";
-    const add=[]; const upd=(x,delta)=>{ if(sav(x)){ x.balance=Math.round(((Number(x.balance)||0)+delta)*100)/100; x.balanceDate=d; } };
-    if(!sav(A)&&sav(B)) add.push({id:uid(),d,amt:-v,label:lab||("Virement vers "+B.name),cat:"epa",sub:subOf(B),acc:A.id,note:""});
-    else if(sav(A)&&!sav(B)) add.push({id:uid(),d,amt:v,label:lab||("Virement depuis "+A.name),cat:"epa",sub:subOf(A),acc:B.id,note:""});
-    else { add.push({id:uid(),d,amt:-v,label:lab||("Virement vers "+B.name),cat:"neu",sub:"Virements internes",acc:A.id,note:""}); add.push({id:uid(),d,amt:v,label:lab||("Virement depuis "+A.name),cat:"neu",sub:"Virements internes",acc:B.id,note:""}); }
-    upd(A,-v); upd(B,v); setMonthOps(mk,[...opsOf(mk),...add]); saveSettings(); state.form.kind="dep"; render(); toast("Virement enregistré"); }
+    const add=[]; const credited=$("#vir-ok")&&$("#vir-ok").checked; const upd=(x,delta)=>{ if(sav(x)){ x.balance=Math.round(((Number(x.balance)||0)+delta)*100)/100; x.balanceDate=d; } };
+    let savWait=false;
+    if(!sav(A)&&sav(B)){ const o={id:uid(),d,amt:-v,label:lab||("Virement vers "+B.name),cat:"epa",sub:subOf(B),acc:A.id,note:""}; if(!credited){ o.waitSav={id:B.id,v}; savWait=true; } add.push(o); }
+    else if(sav(A)&&!sav(B)){ const o={id:uid(),d,amt:v,label:lab||("Virement depuis "+A.name),cat:"epa",sub:subOf(A),acc:B.id,note:""}; if(!credited) o.wait=true; add.push(o); }
+    else { add.push({id:uid(),d,amt:-v,label:lab||("Virement vers "+B.name),cat:"neu",sub:"Virements internes",acc:A.id,note:""}); const o2={id:uid(),d,amt:v,label:lab||("Virement depuis "+A.name),cat:"neu",sub:"Virements internes",acc:B.id,note:""}; if(!credited) o2.wait=true; add.push(o2); }
+    upd(A,-v); if(credited||!sav(B)||false) upd(B,v); setMonthOps(mk,[...opsOf(mk),...add]); saveSettings(); state.form.kind="dep"; render(); toast("Virement enregistré"); }
   if(f.id==="avCardForm"){ const v=parseAmt($("#avcard-amt").value); if(!isFinite(v)||v===0){ toast("Montant invalide"); return; } const mk=f.dataset.mk; S().prefs.cardBank=Object.assign({},S().prefs.cardBank||{},{[mk]:-Math.abs(v)}); saveSettings(); state.avCard=null; render(); toast("Encours banque enregistré"); return; }
   if(f.id==="debitForm"){ const v=parseAmt($("#deb-amt").value), d=$("#deb-date").value; const mk=state.avDebit; if(!isFinite(v)||v<=0||!d){ toast("Montant ou date invalide"); return; }
     const md=mkOf(d); setMonthOps(md,[...opsOf(md),{id:uid(),d,amt:-Math.abs(v),label:"Règlement carte (relevé de "+mLabel(mk).split(" ")[0].toLowerCase()+")",cat:"neu",sub:"Règlement carte",acc:"cc",note:"Validé à la main",manualReg:true}]);
