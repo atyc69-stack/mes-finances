@@ -377,7 +377,7 @@ const isLateSalary=o=>((o.cat==="rev"&&(o.sub==="Salaire"||o.sub==="Primes & com
 const isCardLate=o=>!!o.card&&o.amt<0&&Number(o.d.slice(8))>=20&&!isLateSalary(o);   // carte différée : à partir du 20, débité le mois suivant
 const shiftNext=o=>isLateSalary(o)||isCardLate(o);
 function budgetOps(mk){ // mois budgétaire : paie du mois précédent + achats carte débités ce mois-ci
-  return opsOf(mk).filter(o=>!shiftNext(o)).concat(opsOf(addM(mk,-1)).filter(shiftNext)).filter(o=>o.health!=="avance"&&!o.hors).map(o=>(o.hnet!=null&&o.health==="rembourse_ok")?Object.assign({},o,{amt:-o.hnet}):o); // avance remboursable : neutre tant que non remboursée ; une fois close, seul le reste à charge compte
+  return opsOf(mk).filter(o=>!shiftNext(o)&&(!o.bm||o.bm===mk)).concat(opsOf(addM(mk,-1)).filter(o=>shiftNext(o)&&(!o.bm||o.bm===mk)),opsOf(addM(mk,-1)).filter(o=>o.bm===mk&&!shiftNext(o)),opsOf(addM(mk,1)).filter(o=>o.bm===mk)).filter(o=>o.health!=="avance"&&!o.hors).map(o=>(o.hnet!=null&&o.health==="rembourse_ok")?Object.assign({},o,{amt:-o.hnet}):o); // avance remboursable : neutre tant que non remboursée ; une fois close, seul le reste à charge compte
 }
 function totals(mk){
   const r={rev:0,dep:0,quot:0,fix:0,creRemb:0,creEmp:0,epa:0,byCat:{},bySub:{},quotByCat:{},quotBySub:{}};
@@ -530,7 +530,7 @@ function projection(n,withProbable){
   const m0=nowMk(), cc=S().accounts.find(a=>a.id==="cc"), bal=cc?accBalance(cc)||0:0, netFixe=netFixeNow();
   const G0=planGroups(m0); let rest=0;
   for(const g of ["ess","non"]) for(const x of G0[g].list) rest+=Math.max(0,(x.plaf||0)-x.spent,x.fixTodo);
-  rest+=G0.det.todo+Math.max(0,G0.epa.plaf-G0.epa.spent)+Math.max(0,(G0.tax.plaf||0)-G0.tax.spent,G0.tax.todo);
+  rest+=G0.det.todo+Math.max(0,G0.epa.plaf-Math.max(0,G0.epa.spent))+Math.max(0,(G0.tax.plaf||0)-G0.tax.spent,G0.tax.todo);
   // les achats carte du mois sont déjà dans "spent" mais pas encore débités : on les retire du solde
   let cardPending=0; if(!cardSettled(m0)) cardPending=-cardCycle(m0).val;
   const nd0=paieRecue(m0)?0:ndfDue(m0,true); let B=bal-cardPending-rest+(paieRecue(m0)?0:netFixe+commsOf(m0,withProbable)+nd0)+pendCr(m0);
@@ -664,6 +664,9 @@ function mvBox(rid,m,date){ const key=rid+"|"+m; const [y,mo]=m.split("-").map(N
   return `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:12.5px">Nouvelle date</span><input class="in" type="date" id="mv-d" value="${date}"  style="width:auto"><button class="ab" data-act="mv-ok" data-rid="${rid}" data-mk="${m}">OK</button><button class="ab" data-act="mv-cancel">Annuler</button>${""}</div>`; }
 function ptRecRow(x,m,lab){ const mn=mm=>mLabel(mm).split(" ")[0].toLowerCase();
   return `<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>${esc(x.r.label)}${instTag(x)}</b><small>${x.moved?"décalé au":"prévu le"} ${Number(x.date.slice(8))} ${esc(mn(m))} · ${esc(catName(x.r.cat))}</small></div><span class="a ${x.amt>0?"pos":""}">${sgn(x.amt)}</span><div style="flex-basis:100%;margin:0 0 6px"><button class="ab" data-act="rec-pay" data-rid="${x.r.id}" data-mk="${m}">${lab}</button>${mvBox(x.r.id,m,x.date)}</div></div>`; }
+function virBm(){ const w=$("#vir-bm-w"); if(!w) return; const A=(S().accounts||[]).find(x=>x.id===$("#vir-from").value), B=(S().accounts||[]).find(x=>x.id===$("#vir-to").value);
+  const show=!!A&&!!B&&A.type!=="courant"&&B.type==="courant"; w.hidden=!show; if(!show) return;
+  const d=$("#vir-date").value||todayISO(), m=mkOf(d), sel=$("#vir-bm"), cur=sel.value; sel.innerHTML=[m,addM(m,1)].map(x=>`<option value="${x}">Budget de ${esc(mLabel(x).split(" ")[0].toLowerCase())}</option>`).join(""); if(cur&&[m,addM(m,1)].includes(cur)) sel.value=cur; }
 function virRow(e){ const o=e.o, dest=o.waitSav?((S().accounts||[]).find(a=>a.id===o.waitSav.id)||{}).name||"le compte":"mon compte courant", v=o.waitSav?o.waitSav.v:o.amt;
   return `<div class="row" style="flex-wrap:wrap"><div class="t" style="flex:1 1 55%"><b>${esc(o.label)}</b><small style="white-space:normal"><span class="bd g" style="margin-left:0">pas encore crédité</span> ${esc(dFr(o.d).slice(0,5))} · ${esc(o.sub||"")}</small></div><span class="a pos">${sgn(v)}</span><div style="flex-basis:100%;margin:0 0 6px"><button class="ab" data-act="vir-ok" data-mk="${e.m}" data-id="${o.id}">Crédité sur ${esc(dest)}</button></div></div>`; }
 function vPtList(k){
@@ -747,7 +750,7 @@ function opRow(o,mk,showDate){
   return `<div class="row ${nm?"nextm":""}" ${splUndoRow?'style="flex-wrap:wrap"':""}><span class="bar4" style="background:${catColor(o.cat)}"></span>
    <div class="t"><b>${esc(o.label)}${tags}${splTag}</b><small${tagPro||tagNm?' style="white-space:normal;overflow:visible;text-overflow:clip"':""}>${esc(catName(o.cat))}${o.sub?" · "+esc(o.sub):""}${showDate?" · "+esc(dayLabel(o.d)):""}${o.note?" · "+esc(o.note):""}${tagPro?"<br>"+tagPro:""}${tagNm?(tagPro?" ":"<br>")+tagNm:""}</small></div>
    <span class="a ${cls}" style="${k==="neu"&&!o.pro?"opacity:.55":""}">${sgn(o.amt)}</span>
-   ${cs&&!conf&&!cardSettled(cardMk(o))?dckBtn(o,mk):""}${conf?`<button class="confirm" data-act="del-op" data-mk="${mk}" data-id="${o.id}">Supprimer ?</button>`:`<button class="ibtn" data-act="edit-op" data-mk="${mk}" data-id="${o.id}" aria-label="Modifier">${ICON.edit}</button><button class="ibtn" data-act="ask" data-key="${key}" aria-label="Supprimer">${ICON.del}</button>${(o.amt>0&&!o.wait&&!o.imported&&(o.cat==="epa"||(o.cat==="neu"&&o.sub==="Virements internes")))?`<button class="ab" data-act="op-wait" data-mk="${mk}" data-id="${o.id}" title="Pas encore arrivé sur mon compte">Pas encore crédité ?</button>`:""}${splBtn}`}${splUndoRow}</div>${splitForm(o,mk)}`;
+   ${cs&&!conf&&!cardSettled(cardMk(o))?dckBtn(o,mk):""}${conf?`<button class="confirm" data-act="del-op" data-mk="${mk}" data-id="${o.id}">Supprimer ?</button>`:`<button class="ibtn" data-act="edit-op" data-mk="${mk}" data-id="${o.id}" aria-label="Modifier">${ICON.edit}</button><button class="ibtn" data-act="ask" data-key="${key}" aria-label="Supprimer">${ICON.del}</button>${(o.amt>0&&o.cat==="epa"&&!o.imported&&!o.hrOf)?`<button class="ab" data-act="op-bm" data-mk="${mk}" data-id="${o.id}" title="Choisir le budget qui profite de cet argent">Budget de ${esc(mLabel(o.bm||mkOf(o.d)).split(" ")[0].toLowerCase())} · changer</button>`:""}${(o.amt>0&&!o.wait&&!o.imported&&(o.cat==="epa"||(o.cat==="neu"&&o.sub==="Virements internes")))?`<button class="ab" data-act="op-wait" data-mk="${mk}" data-id="${o.id}" title="Pas encore arrivé sur mon compte">Pas encore crédité ?</button>`:""}${splBtn}`}${splUndoRow}</div>${splitForm(o,mk)}`;
 }
 function banner(){
   let h="";
@@ -1076,6 +1079,7 @@ function vOpsSaisir(){
      <div class="fld"><label for="vir-amt">Montant (€)</label><input class="in num" id="vir-amt" inputmode="decimal" placeholder="0,00" required></div>
      <div class="fld"><label for="vir-date">Date</label><input class="in" type="date" id="vir-date" value="${defDate}"></div>
      <div class="fld"><label for="vir-label">Motif</label><input class="in" id="vir-label" placeholder="Ex. fonds d'urgence"></div>
+     <div class="fld" id="vir-bm-w" hidden style="grid-column:1/-1"><label for="vir-bm"><b>Utilisation d'épargne : sur quel budget l'affecter ?</b></label><select class="in" id="vir-bm"></select><small class="muted" style="display:block;margin-top:2px;white-space:normal">L'argent repris sur ton épargne vient s'ajouter au budget du mois que tu choisis (« Repris sur mon épargne »).</small></div>
      <div class="fld" style="grid-column:1/-1"><label><input type="checkbox" id="vir-ok"> <b>Crédité sur le compte de destination ?</b></label><small class="muted" style="display:block;margin:2px 0 0 22px;white-space:normal">Laisse décoché tant que l'argent n'est pas arrivé : le solde ne bouge pas, et tu le pointeras plus tard dans « Opérations à pointer ». Le budget du mois, lui, en tient compte dès maintenant.</small></div>
      <button class="btn pri" type="submit">Enregistrer le virement</button></form>
      <p class="muted" style="font-size:12.5px;margin:10px 0 0">Un virement vers un livret ou un placement compte comme de l'épargne, et le solde du livret est mis à jour. Un virement depuis un livret compte comme de l'épargne reprise. Entre deux comptes courants, c'est neutre.</p></section>`;
@@ -2562,6 +2566,7 @@ function render(){
    ${state.voiceOpen?`<div class="sheet-bg" data-act="voice-close"></div><div class="sheet">${vVoice()}</div>`:""}`;
   if(state.editId==null&&!state.prefillFresh) for(const [id,v] of Object.entries(keep)){ const el=document.getElementById(id); if(el&&id.startsWith("o-")&&id!=="o-date"&&id!=="o-cat"&&id!=="o-sub") el.value=v; }
   state.prefillFresh=false;
+  try{ virBm(); }catch(e){}
   if(focus){ const el=document.getElementById(focus); if(el) el.focus(); }
 }
 function go(tab){ if(tab==="budget"&&state.tab!=="budget") state.month=nowMk(); state.tab=tab; state.confirm=null; state.avJust={}; try{history.replaceState(null,"","#"+tab);}catch(e){} render(); window.scrollTo({top:0}); }
@@ -2638,6 +2643,7 @@ document.addEventListener("click",e=>{
       if(o.waitSav){ const B=(S().accounts||[]).find(a=>a.id===o.waitSav.id); if(B){ B.balance=r2((Number(B.balance)||0)+o.waitSav.v); B.balanceDate=td; } delete o.waitSav; setMonthOps(mk,L0); }
       else { delete o.wait; if(o.d<td){ o.d=td; const nm=mkOf(td); if(nm!==mk){ setMonthOps(mk,L0.filter(x=>x.id!==o.id)); setMonthOps(nm,[...opsOf(nm),o]); } else setMonthOps(mk,L0); } else setMonthOps(mk,L0); }
       saveSettings(); render(); toast("Crédité, ton solde est à jour"); break; }
+    case "op-bm": { const mk=t.dataset.mk, L0=opsOf(mk), o=L0.find(x=>x.id===t.dataset.id); if(o){ const own=mkOf(o.d), cur=o.bm||own; if(cur===own) o.bm=addM(own,1); else delete o.bm; setMonthOps(mk,L0); saveSettings(); render(); toast("Cet argent compte dans le budget de "+mLabel(o.bm||own).split(" ")[0].toLowerCase()); } break; }
     case "op-wait": { const L0=opsOf(t.dataset.mk), o=L0.find(x=>x.id===t.dataset.id); if(o){ o.wait=true; setMonthOps(t.dataset.mk,L0); saveSettings(); render(); toast("Remis en attente : ton solde est recalculé"); } break; }
     case "gw-list": state.gwList=!state.gwList; render(); break;
     case "gw-grp": { state.gwG=state.gwG||{}; state.gwG[t.dataset.g]=!state.gwG[t.dataset.g]; render(); break; }
@@ -2780,6 +2786,7 @@ document.addEventListener("change",e=>{
   if(el.dataset.fonds){ const P=S().prefs, m=Object.assign({},fondsMap()); if(el.checked) m[el.dataset.fonds]=m[el.dataset.fonds]>0?m[el.dataset.fonds]:100; else delete m[el.dataset.fonds]; P.fondsPct=m; saveSettings(); render(); return; }
   if(el.dataset.fondspct){ const v=Math.max(0,Math.min(100,Math.round(parseAmt(el.value)))); const P=S().prefs, m=Object.assign({},fondsMap()); if(!isFinite(v)){ render(); return; } if(v>0) m[el.dataset.fondspct]=v; else delete m[el.dataset.fondspct]; P.fondsPct=m; saveSettings(); render(); return; }
   if(el.id==="vir-to"){ const w=$("#vir-ext-w"); if(w) w.hidden=el.value!=="ext"; }
+  if(el.id==="vir-to"||el.id==="vir-from"||el.id==="vir-date") virBm();
   if(el.id==="vir-cat"){ $("#vir-sub").innerHTML=subOptions(el.value,""); }
   if(el.id==="cn-kind"){ const w=$("#cn-grp-w"); if(w) w.hidden=el.value!=="dep"; }
   if(el.id==="av-cat"){ $("#av-sub").innerHTML=subOptions(el.value,""); }
@@ -2891,7 +2898,7 @@ document.addEventListener("submit",e=>{
     const add=[]; const credited=$("#vir-ok")&&$("#vir-ok").checked; const upd=(x,delta)=>{ if(sav(x)){ x.balance=Math.round(((Number(x.balance)||0)+delta)*100)/100; x.balanceDate=d; } };
     let savWait=false;
     if(!sav(A)&&sav(B)){ const o={id:uid(),d,amt:-v,label:lab||("Virement vers "+B.name),cat:"epa",sub:subOf(B),acc:A.id,note:"",sav:B.id}; if(!credited){ o.waitSav={id:B.id,v}; savWait=true; } add.push(o); }
-    else if(sav(A)&&!sav(B)){ const o={id:uid(),d,amt:v,label:lab||("Virement depuis "+A.name),cat:"epa",sub:subOf(A),acc:B.id,note:"",sav:A.id}; if(!credited) o.wait=true; add.push(o); }
+    else if(sav(A)&&!sav(B)){ const o={id:uid(),d,amt:v,label:lab||("Utilisation d'épargne ("+A.name+")"),cat:"epa",sub:subOf(A),acc:B.id,note:"",sav:A.id}; const bm=$("#vir-bm")&&$("#vir-bm").value; if(bm&&bm!==mkOf(d)) o.bm=bm; if(!credited) o.wait=true; add.push(o); }
     else { add.push({id:uid(),d,amt:-v,label:lab||("Virement vers "+B.name),cat:"neu",sub:"Virements internes",acc:A.id,note:""}); const o2={id:uid(),d,amt:v,label:lab||("Virement depuis "+A.name),cat:"neu",sub:"Virements internes",acc:B.id,note:""}; if(!credited) o2.wait=true; add.push(o2); }
     upd(A,-v); if(credited||!sav(B)||false) upd(B,v); setMonthOps(mk,[...opsOf(mk),...add]); saveSettings(); state.form.kind="dep"; render(); toast("Virement enregistré"); }
   if(f.id==="avCardForm"){ const v=parseAmt($("#avcard-amt").value); if(!isFinite(v)||v===0){ toast("Montant invalide"); return; } const mk=f.dataset.mk; S().prefs.cardBank=Object.assign({},S().prefs.cardBank||{},{[mk]:-Math.abs(v)}); saveSettings(); state.avCard=null; render(); toast("Encours banque enregistré"); return; }
