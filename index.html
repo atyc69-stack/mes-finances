@@ -1524,8 +1524,8 @@ function vCommissions(){
 function vCommissions_END(){}
 function vBudget(){
   const mk=state.month, seg=state.budSeg;
-  let h=banner()+`<div class="seg" role="tablist"><button class="${seg==="mois"?"on":""}" data-seg="mois">Ce mois</button><button class="${seg==="prev"?"on":""}" data-seg="prev">Prévisionnel</button><button class="${seg==="rec"?"on":""}" data-seg="rec">Récurrent</button><button class="${seg==="com"?"on":""}" data-seg="com">Commissions et primes</button><button class="${seg==="strat"?"on":""}" data-seg="strat">Stratégie</button></div>`;
-  if(seg==="mois") h+=vBudgetMonth(mk); else if(seg==="prev") h+=vNdf()+vPrevision(); else if(seg==="com") h+=vCommissions(); else if(seg==="strat") h+=vStrategie(); else h+=vRecurring(mk);
+  let h=banner()+`<div class="seg" role="tablist"><button class="${seg==="mois"?"on":""}" data-seg="mois">Ce mois</button><button class="${seg==="prev"?"on":""}" data-seg="prev">Prévisionnel</button><button class="${seg==="rec"?"on":""}" data-seg="rec">Récurrent</button><button class="${seg==="com"?"on":""}" data-seg="com">Commissions et primes</button><button class="${seg==="strat"?"on":""}" data-seg="strat">Analyse stratégie</button></div>`;
+  if(seg==="mois") h+=vBudgetMonth(mk); else if(seg==="prev") h+=vNdf()+vPrevision(); else if(seg==="com") h+=vCommissions(); else if(seg==="strat") h+=vBilan(mk)+vStrategie(); else h+=vRecurring(mk);
   return h;
 }
 function budBilan(mk){
@@ -1595,7 +1595,6 @@ function vBudgetMonth(mk){
     <div class="row" style="padding:6px 0"><span class="muted" style="font-size:13px">Déjà prévu à venir<br><small>prélèvements, crédits : essentiel ${eur0(G.ess.todo)}, non essentiel ${eur0(G.non.todo)}, dettes ${eur0(G.det.todo)}</small></span><span class="num" style="font-size:14px">${eur0(BB.todo)}</span></div>
     <div class="row" style="padding:6px 0"><span class="muted" style="font-size:13px">Reste à dépenser dans mes plafonds<br><small>alimentation, loisirs, sport…</small></span><span class="num" style="font-size:14px">${eur0(rest)}</span></div>
     <div class="row" style="padding:6px 0"><span class="muted" style="font-size:13px">Plafonds utilisés<br><small>${eur0(BB.spent)} sur ${eur0(G.totalNet)}</small></span><span class="num" style="font-size:14px;color:#38BDF8">${G.totalNet>0?Math.round(BB.spent/G.totalNet*100):0} %</span></div></div></section>`;
-  if(mk===nowMk()) h+=recvCardHtml();
   { const mn=m=>mLabel(m).split(" ")[0].toLowerCase(), nx=addM(mk,1), GN=planGroups(nx), spn=GN.ess.spent+GN.non.spent;
     h=`<div style="margin:2px 2px 10px"><div style="font-size:19px;font-weight:700">Budget de ${esc(mLabel(mk).toLowerCase())}</div><div class="muted" style="font-size:12px">Carte : achats du 20 ${esc(mn(addM(mk,-1)))} au 19 ${esc(mn(mk))}. Le reste compte à sa date.</div></div>`+h;
     if(spn>0.5) h+=`<div class="card" style="border-color:rgba(124,168,255,.45);display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 14px"><span style="font-size:13.5px"><b>${esc(mn(nx).charAt(0).toUpperCase()+mn(nx).slice(1))}</b> est déjà entamé : <b class="num">${eur0(spn)}</b> <span class="muted">(achats carte depuis le 20)</span></span><button class="btn sm" data-act="goto-month" data-mk="${nx}">Voir</button></div>`; }
@@ -2175,11 +2174,82 @@ function vAnaImpots(){
    <div class="legend">${sel.map(y=>`<span><i style="background:${yCol(y)}"></i>${y}</span>`).join("")}</div>
    ${sel.map(y=>`<div class="row"><div class="t"><b>${y}</b><small>${N} premières paies</small></div><span class="a">${eur0(tot(y))}</span></div>`).join("")}</section>`;
 }
+// ---- Bilan du mois (Analyse)
+function vBilan(mk){
+  const BB=budBilan(mk), G=BB.G, recu=BB.recu, tg=tgOf(), open=!!state.bilanOpen, mn=m=>mLabel(m).split(" ")[0].toLowerCase();
+  const items=[]; for(const g of ["ess","non"]) for(const x of G[g].list){ const nm=x.key.split(":")[1].split("/"); items.push({g,label:catName(nm[0])+(nm[1]?" › "+nm[1]:""),plaf:x.plaf||0,spent:x.spent||0}); }
+  const over=items.filter(x=>x.spent>x.plaf+0.5&&x.spent>0).map(x=>({...x,d:r2(x.spent-x.plaf)})).sort((a,b)=>b.d-a.d);
+  const ok=items.filter(x=>x.plaf>0&&x.spent<=x.plaf+0.5).map(x=>({...x,d:r2(x.plaf-x.spent),u:x.spent/x.plaf*100})).sort((a,b)=>b.d-a.d);
+  const plafTot=G.totalNet, plafDep=G.ess.plaf+G.non.plaf+G.det.plaf, spent=BB.spent;
+  const unused=items.filter(x=>x.plaf>0).reduce((a,x)=>a+Math.max(0,x.plaf-x.spent),0)+Math.max(0,G.det.plaf-G.det.spent);
+  const used=plafDep>0?spent/plafDep*100:0, ecart=recu-plafTot, resu=recu-spent;
+  const gp=grpPcts(mk);
+  const ops=budgetOps(mk).filter(o=>kindOf(o.cat)==="epa"), mise=r2(-ops.filter(o=>o.amt<0).reduce((a,o)=>a+o.amt,0)), rep=r2(ops.filter(o=>o.amt>0).reduce((a,o)=>a+o.amt,0));
+  const av=r2(recvItems().filter(x=>x.act==="health-ok").reduce((a,x)=>a+x.amt,0));
+  const cur=mk===nowMk();
+  const sentence=recu>0?`Tu as reçu <b>${eur0(recu)}</b>, dépensé <b>${eur0(spent)}</b>${cur?" à date":""}. Tes plafonds étaient <b style="color:${ecart<0?"var(--coral)":"var(--mint)"}">${Math.round(Math.abs(ecart)/recu*100)} % ${ecart<0?"au-dessus":"en dessous"}</b> de tes entrées. <b>${over.length} dépassé${over.length>1?"s":""}</b>, <b>${ok.length} respecté${ok.length>1?"s":""}</b>.`:"Pas encore de revenu enregistré pour ce mois.";
+  let h=`<section class="card"><button type="button" data-act="bilan-tog" style="width:100%;display:flex;justify-content:space-between;align-items:center;background:none;border:0;color:inherit;padding:0;cursor:pointer;text-align:left"><b style="font-size:16px">Bilan de ${esc(mLabel(mk).toLowerCase())}${cur?" (en cours)":""}</b><span class="muted" style="font-size:12.5px">${open?"▴ replier":"▾ déplier"}</span></button><div class="muted" style="font-size:13px;margin-top:6px">${sentence}</div>`;
+  if(!open||!(recu>0)) return h+"</section>";
+  const tile=(l,v,s,c)=>`<div style="flex:1;min-width:0;border:1px solid var(--line);border-radius:12px;padding:8px 10px"><div class="muted" style="font-size:12px">${l}</div><div class="num" style="font-size:17px;font-weight:700;${c?"color:"+c:""}">${v}</div>${s?`<div class="muted" style="font-size:11px">${s}</div>`:""}</div>`;
+  const line=(l,v,c)=>`<div class="row" style="padding:8px 0"><div class="t"><b style="font-weight:400">${l}</b></div><span class="a" style="${c?"color:"+c:""}">${v}</span></div>`;
+  const sub=(l,v,c)=>`<div style="display:flex;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-top:6px;font-size:13px"><span>${l}</span><b style="color:${c};white-space:nowrap">${v}</b></div>`;
+  h+=`<div style="display:flex;gap:8px;margin-top:10px">${tile("Reçu",eur0(recu),"","#38BDF8")}${tile("Plafonds fixés",eur0(plafTot),Math.round(plafTot/recu*100)+" % de ce que tu reçois")}${tile("Dépensé",eur0(spent),"")}</div>
+  ${line("Plafonds vs entrées",ecart<0?`plafonds trop hauts de ${eur0(-ecart)} (${Math.round(-ecart/recu*100)} %)`:`marge de ${eur0(ecart)} (${Math.round(ecart/recu*100)} %)`,ecart<0?"var(--coral)":"var(--mint)")}
+  ${line("Plafonds utilisés",`<b>${Math.round(used)} %</b> <span class="muted" style="font-size:12px">· ${eur0(unused)} non dépensés</span>`)}
+  <div style="height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden"><div style="height:100%;width:${Math.min(100,used)}%;background:${used>100?"var(--coral)":"#38BDF8"}"></div></div>
+  ${line("Résultat du mois (reçu − dépensé)",sgn(resu,eur0),resu<0?"var(--coral)":"var(--mint)")}`;
+  h+=`<div style="margin-top:10px"><b>Dépassés</b></div>`+(over.length?over.map(x=>sub(esc(x.label)+(x.plaf>0?` · plafond ${eur0(x.plaf)}`:" · sans plafond"),`+ ${eur0(x.d)}${x.plaf>0?" (+ "+Math.round(x.d/x.plaf*100)+" %)":""}`,"var(--coral)")).join(""):`<div class="muted" style="font-size:13px;margin-top:4px">Aucun dépassement.</div>`);
+  h+=`<div style="margin-top:10px"><b>Respectés</b></div>`+(ok.length?ok.map(x=>sub(esc(x.label)+` · plafond ${eur0(x.plaf)}`,`− ${eur0(x.d)} (${Math.round(x.u)} % utilisé)`,"var(--mint)")).join(""):`<div class="muted" style="font-size:13px;margin-top:4px">Aucun.</div>`);
+  if(gp){ const bad=(k,p,t)=>k==="sid"?p<t:p>t; h+=`<div style="margin-top:10px"><b>Par groupe</b> <span class="muted" style="font-size:12px">(cible ${tg.ess} / ${tg.non} / ${tg.det})</span></div>`+[["Essentiel","ess",gp.ess,tg.ess],["Non essentiel","non",gp.non,tg.non],["Dettes et épargne","sid",gp.sid,tg.det]].map(([l,k,p,t])=>sub(l,`${Math.round(p)} % <span class="muted" style="font-weight:400">cible ${t} %</span>`,bad(k,p,t)?"var(--coral)":"var(--mint)")).join(""); }
+  h+=`<div class="muted" style="font-size:12px;margin-top:10px">Épargne : mise de côté ${eur0(mise)} · reprise ${eur0(rep)} · net ${sgn(r2(rep-mise),eur0)}.${av>0?` Santé : avances en attente ${eur0(av)} (pas comptées).`:""}</div>`;
+  return h+"</section>";
+}
+function anMonth(mk){
+  const BB=budBilan(mk), G=BB.G, items=[];
+  for(const g of ["ess","non"]) for(const x of G[g].list){ const nm=x.key.split(":")[1].split("/"); items.push({label:catName(nm[0])+(nm[1]?" › "+nm[1]:""),plaf:x.plaf||0,spent:x.spent||0}); }
+  const list=items.filter(x=>x.plaf>0||x.spent>0.5);
+  const tenus=list.filter(x=>x.spent<=x.plaf+0.5).map(x=>({...x,d:r2(x.plaf-x.spent)})).sort((a,b)=>b.d-a.d);
+  const non=list.filter(x=>x.spent>x.plaf+0.5).map(x=>({...x,d:r2(x.spent-x.plaf)})).sort((a,b)=>b.d-a.d);
+  const plaf=G.ess.plaf+G.non.plaf+G.det.plaf, spent=BB.spent, e=r2(spent-plaf);
+  return {mk,has:(BB.spent>0||BB.recu>0)&&plaf>0,plaf,spent,e,pct:plaf>0?e/plaf*100:0,ok:e<=0.5,tenus,non,n:list.length,resu:r2(BB.recu-BB.spent)};
+}
+function vAnnee(){
+  const now=nowMk(), yr=now.slice(0,4), open=!!state.anneeOpen;
+  const mks=[]; for(let i=1;i<=12;i++) mks.push(yr+"-"+String(i).padStart(2,"0"));
+  const data=mks.map(m=>m>now?{mk:m,has:false,future:true}:anMonth(m));
+  const done=data.filter(x=>x.has), nOk=done.filter(x=>x.ok).length;
+  let sel=state.anneeMk; if(!sel||!data.find(x=>x.mk===sel&&x.has)) sel=(done.length?done[done.length-1].mk:null);
+  let h=`<section class="card"><button type="button" data-act="annee-tog" style="width:100%;display:flex;justify-content:space-between;align-items:center;background:none;border:0;color:inherit;padding:0;cursor:pointer;text-align:left"><b style="font-size:16px">Ma maîtrise du budget ${yr}</b><span class="muted" style="font-size:12.5px">${open?"▴ replier":"▾ déplier"}</span></button>`;
+  h+=done.length?`<div class="muted" style="font-size:13px;margin-top:6px">Budget respecté en <b style="color:var(--mint)">${nOk} mois sur ${done.length}</b> depuis le début de l'année.</div>`:`<div class="muted" style="font-size:13px;margin-top:6px">Pas encore assez de données cette année.</div>`;
+  if(!open||!done.length) return h+"</section>";
+  h+=`<div class="muted" style="font-size:12.5px;margin-top:8px"><b style="color:var(--mint)">Vert</b> : budget respecté. <b style="color:var(--coral)">Rouge</b> : budget dépassé. Touche un mois pour le détail.</div><div style="display:flex;margin-top:10px">`;
+  for(const x of data){
+    const m=mLabel(x.mk).split(" ")[0].slice(0,3);
+    if(!x.has){ h+=`<div style="flex:1;text-align:center"><div style="height:46px;border:1px dashed rgba(255,255,255,.25);border-radius:6px;margin:0 2px"></div><div class="muted" style="font-size:10.5px;margin-top:4px">${m}</div></div>`; continue; }
+    const c=x.ok?"var(--mint)":"var(--coral)", ring=x.mk===sel?"outline:2px solid #fff;outline-offset:2px;":"";
+    const lab=x.ok?`−${eur0(Math.max(0,-x.e)).replace(/\s/g,"\u00a0")}`:`+${eur0(x.e).replace(/\s/g,"\u00a0")}<br>+${Math.round(x.pct)}\u00a0%`;
+    h+=`<button type="button" data-act="annee-mois" data-v="${x.mk}" style="flex:1;min-width:0;background:none;border:0;color:inherit;padding:0;text-align:center;cursor:pointer"><div style="height:46px;background:${c};border-radius:6px;margin:0 2px;${ring}"></div><div style="font-size:10.5px;margin-top:4px;${x.mk===sel?"font-weight:700":""}">${m}</div><div style="font-size:10px;color:${c};line-height:1.25;min-height:26px">${lab}</div><div class="muted" style="font-size:10px">${x.tenus.length}/${x.n}</div></button>`;
+  }
+  h+=`</div>`;
+  const s=data.find(x=>x.mk===sel);
+  if(s){
+    const f=state.anneeFilt||"all";
+    const chip=(k,l)=>`<button type="button" data-act="annee-filt" data-v="${k}" style="border:1px solid var(--line);border-radius:20px;padding:5px 12px;font-size:12.5px;margin-right:6px;cursor:pointer;${f===k?"background:#38BDF8;color:#0B1120;font-weight:700;border-color:#38BDF8":"background:none;color:inherit"}">${l}</button>`;
+    const sub=(l,v,c)=>`<div style="display:flex;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-top:6px;font-size:13px"><span>${l}</span><b style="color:${c};white-space:nowrap">${v}</b></div>`;
+    h+=`<div style="margin-top:16px"><b>${esc(mLabel(s.mk))}</b> <span class="muted" style="font-size:12.5px">· ${s.tenus.length} poste${s.tenus.length>1?"s":""} tenu${s.tenus.length>1?"s":""} sur ${s.n}</span></div><div style="margin-top:8px">${chip("all","Tous")}${chip("ok","Tenus ("+s.tenus.length+")")}${chip("ko","Non tenus ("+s.non.length+")")}</div>`;
+    const row=(x,ok)=>sub(esc(x.label)+(x.plaf>0?` <span class="muted">· plafond ${eur0(x.plaf)}</span>`:` <span class="muted">· sans plafond</span>`),ok?`− ${eur0(x.d)}`:`+ ${eur0(x.d)}${x.plaf>0?" (+ "+Math.round(x.d/x.plaf*100)+" %)":""}`,ok?"var(--mint)":"var(--coral)");
+    if(f!=="ko"){ h+=`<div class="muted" style="margin-top:10px;font-size:12.5px">Tenus</div>`+(s.tenus.length?s.tenus.map(x=>row(x,true)).join(""):`<div class="muted" style="font-size:13px;margin-top:4px">Aucun.</div>`); }
+    if(f!=="ok"){ h+=`<div class="muted" style="margin-top:10px;font-size:12.5px">Non tenus</div>`+(s.non.length?s.non.map(x=>row(x,false)).join(""):`<div class="muted" style="font-size:13px;margin-top:4px">Aucun.</div>`); }
+    h+=`<div class="muted" style="font-size:12px;margin-top:10px">Résultat du mois (reçu − dépensé) : <b>${sgn(s.resu,eur0)}</b></div>`;
+  }
+  return h+"</section>";
+}
 function vAnalyse(){
   const mk=state.month, t=totals(mk);
   const start=S().prefs.startMonth||allMonths()[0]||mk;
   const sorties=-t.sorties;
   let h=banner();
+  h+=vAnnee();
   h+=vAnaOu(mk,start);
   h+=vGW(mk);
   h+=vAnaRev();
@@ -2648,6 +2718,10 @@ document.addEventListener("click",e=>{
     case "op-bm": { const mk=t.dataset.mk, L0=opsOf(mk), o=L0.find(x=>x.id===t.dataset.id); if(o){ const own=mkOf(o.d), cur=o.bm||own; if(cur===own) o.bm=addM(own,1); else delete o.bm; setMonthOps(mk,L0); saveSettings(); render(); toast("Cet argent compte dans le budget de "+mLabel(o.bm||own).split(" ")[0].toLowerCase()); } break; }
     case "op-wait": { const L0=opsOf(t.dataset.mk), o=L0.find(x=>x.id===t.dataset.id); if(o){ o.wait=true; setMonthOps(t.dataset.mk,L0); saveSettings(); render(); toast("Remis en attente : ton solde est recalculé"); } break; }
     case "prime-net": { const r=(S().payslips||{})[t.dataset.k]; if(r){ if(r.ppv>0&&!(r.prime>0)){ r.prime=r.ppv; r.ppv=0; } else if(r.prime>0&&!(r.ppv>0)){ r.ppv=r.prime; r.prime=0; } saveSettings(); render(); toast(r.ppv>0?"Comptée comme une prime nette":"Comptée comme une prime brute"); } break; }
+    case "annee-tog": state.anneeOpen=!state.anneeOpen; render(); break;
+    case "annee-mois": state.anneeMk=t.dataset.v; render(); break;
+    case "annee-filt": state.anneeFilt=t.dataset.v; render(); break;
+    case "bilan-tog": state.bilanOpen=!state.bilanOpen; render(); break;
     case "gw-list": state.gwList=!state.gwList; render(); break;
     case "gw-grp": { state.gwG=state.gwG||{}; state.gwG[t.dataset.g]=!state.gwG[t.dataset.g]; render(); break; }
     case "gw-vert": state.gwVert=!state.gwVert; render(); break;
