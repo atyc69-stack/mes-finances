@@ -554,7 +554,7 @@ function accBalance(a){
   if(a.balance==null) return null;
   let v=Number(a.balance);
   if(a.type==="courant"){
-    for(const mk of allMonths()){ if(mk<mkOf(a.balanceDate||"0000-00")) continue;
+    for(const mk of allMonths()){ if(mk<addM(mkOf(a.balanceDate||"2000-01-01"),-1)) continue;
       for(const o of opsOf(mk)){ if(o.acc===a.id && o.d>a.balanceDate && (o.sub!=="Règlement carte"||o.manualReg) && !o.imported && !o.inBal && !o.card && !o.wait) v+=o.amt;
         else if(o.acc===a.id && o.card && o.debited && (o.debAt||"9999")>=a.balanceDate && !o.inBal && !cardSettled(cardMk(o))) v+=o.amt; } }
   }
