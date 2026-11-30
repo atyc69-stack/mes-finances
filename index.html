@@ -1780,31 +1780,37 @@ function vPlanning(mk){
 // ---- prévisionnel : commissions + solde après chaque paie
 function vPrevision(){
   const C=(S().commissions||[]).slice().sort((a,b)=>a.paie.localeCompare(b.paie)); const p=S().prefs;
-  const P1=projection(9,false), P2=projection(9,true), lim=-Number(p.decouvert||0), cible=Number(p.matelas||0);
-  const cc0=S().accounts.find(a=>a.id==="cc"), bal0=cc0?(accBalance(cc0)||0):0, opn=state.prevOpen||{};
+  const P1=projection(10,false), P2=projection(10,true), lim=-Number(p.decouvert||0), cible=Number(p.matelas||0), N=9;
+  const m0=nowMk(), got0=paieRecue(m0);
+  const recvAmt=r2(opsOf(m0).filter(o=>kindOf(o.cat)==="rev"&&o.amt>0&&Number(o.d.slice(8))>=25).reduce((a,o)=>a+o.amt,0))||netFixeNow();
+  const mn=m=>mLabel(m).split(" ")[0].toLowerCase(), dm=n=>/^[aeiouéèàô]/i.test(n)?"d'"+n:"de "+n;
+  const paieOf=(P,i)=>(i===0&&got0)?recvAmt:P[i].inc;
+  const balOf=(P,i)=>r2(paieOf(P,i)-P[i+1].out);
+  const opn=state.prevOpen||{};
   const clr=(v,pos)=>v<0?"var(--coral)":pos, GRID="display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr 1fr;gap:4px;align-items:center;text-align:right";
   const fm=(v,pos,bold)=>`<span class="num" style="color:${clr(v,pos)};font-weight:${bold?700:600};white-space:nowrap;font-size:12.5px">${sgn(v,eur0)}</span>`;
-  const balOf=(P,i)=>r2(i===0?P[0].B-bal0:P[i].B-P[i-1].B);
   const same=(x,y)=>Math.abs(x-y)<0.5, dot='<span class="muted">·</span>';
   const line=(l,v,c)=>`<div style="display:flex;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin-top:4px;font-size:12.5px"><span>${l}</span><b class="num" style="${c?"color:"+c:""};white-space:nowrap">${v}</b></div>`;
-  const detail=(i)=>{ const r=P1[i], mk=r.mk, m0=nowMk(), G=planGroups(mk,false), G2=planGroups(mk,true), got=(i===0&&paieRecue(m0));
-    const cs=commsOf(mk,false), cp=r2(commsOf(mk,true)-cs), nd=i===0?(paieRecue(m0)?0:ndfDue(m0,true)):ndfDue(mk,i===1&&paieRecue(m0)), pc=pendCr(mk), mn=mLabel(mk).split(" ")[0].toLowerCase();
-    let d=`<div style="margin:2px 0 10px"><div class="muted" style="font-size:12px;margin-top:6px;text-transform:uppercase">Ce qui rentre (paie de ${esc(mn)})</div>`;
-    if(got) d+=`<p class="muted" style="font-size:12.5px;margin:4px 0">Paie déjà reçue : elle est déjà dans ton solde.</p>`;
-    else d+=line("Salaire fixe",eur0(netFixeNow()),"#38BDF8")+line("Primes et commissions 🔒 sûres",eur0(cs),"var(--mint)")+(cp>0?line("Primes et commissions possibles",eur0(cp),"#38BDF8"):"")+(nd>0?line("Notes de frais à recevoir",eur0(nd),"#38BDF8"):"");
-    if(pc>0) d+=line("Crédits attendus sur le compte",eur0(pc),"#38BDF8");
-    d+=`<div class="muted" style="font-size:12px;margin-top:10px;text-transform:uppercase">Plafonds du budget de ${esc(mn)}</div>`;
+  const detail=(i)=>{ const mk=P1[i].mk, nx=addM(mk,1), G=planGroups(nx,false), G2=planGroups(nx,true);
+    const cs=commsOf(mk,false), cp=r2(commsOf(mk,true)-cs), nd=i===0?(got0?0:ndfDue(m0,true)):ndfDue(mk,i===1&&got0), pc=pendCr(mk);
+    const ba=balOf(P1,i), bb=balOf(P2,i);
+    let d=`<div style="margin:2px 0 10px"><div class="muted" style="font-size:12px;margin-top:6px;text-transform:uppercase">Paie de ${esc(mn(mk))} (arrive fin ${esc(mn(mk))})</div>`;
+    if(i===0&&got0) d+=line("Paie déjà reçue",eur0(recvAmt),"var(--mint)");
+    else d+=line("Salaire fixe",eur0(netFixeNow()),"#38BDF8")+line("Primes et commissions 🔒 sûres",eur0(cs),"var(--mint)")+(cp>0?line("Primes et commissions possibles",eur0(cp),"#38BDF8"):"")+(nd>0?line("Notes de frais à recevoir",eur0(nd),"#38BDF8"):"")+(pc>0?line("Crédits attendus sur le compte",eur0(pc),"#38BDF8"):"");
+    d+=`<div class="muted" style="font-size:12px;margin-top:10px;text-transform:uppercase">Budget ${dm(esc(mn(nx)))} que cette paie finance</div>`;
     const blk=(t,list)=>{ list=list.filter(x=>x[1]>0.5); return list.length?`<div class="muted" style="font-size:12px;margin-top:6px">${t}</div>`+list.map(x=>line(esc(x[0]),eur0(x[1]))).join(""):""; };
     d+=blk("Essentiel",G.ess.list.map(x=>[keyLabel(x.key),x.plaf||0]))+blk("Non essentiel",G.non.list.map(x=>[keyLabel(x.key),x.plaf||0]))+blk("Dettes et épargne",[["Crédits",G.det.plaf||0],["Épargne",G.epa.plaf||0]]);
     const tx=G.tax.plaf||0, tx2=G2.tax.plaf||0;
     if(tx>0.5||tx2>0.5) d+=`<div class="muted" style="font-size:12px;margin-top:6px">Impôt prélevé à la source</div>`+line("Prélèvement",eur0(tx)+(tx2-tx>0.5?` <span style="color:#38BDF8;font-weight:400">(+ ${eur0(tx2-tx)} si le possible arrive)</span>`:""),"var(--coral)");
-    d+=`<div style="display:flex;justify-content:space-between;border-top:1px solid #38BDF8;margin-top:8px;padding-top:6px;font-size:13px"><b>Total des plafonds</b><b class="num" style="color:var(--coral)">${eur0(r.out)}</b></div>`;
-    d+=`<p class="muted" style="font-size:12px;margin:6px 0 0">${i===0?"Balance du mois en cours = ce qu'il reste à passer jusqu'à la paie (solde d'aujourd'hui → solde après la paie).":"Solde du mois d'avant + rentrées − plafonds = solde de cette ligne."}</p></div>`; return d; };
+    d+=`<div style="display:flex;justify-content:space-between;border-top:1px solid #38BDF8;margin-top:8px;padding-top:6px;font-size:13px"><b>Total des plafonds ${dm(esc(mn(nx)))}</b><b class="num" style="color:var(--coral)">${eur0(P1[i+1].out)}</b></div>
+     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:8px;font-size:13px"><b>Balance</b><span class="num">${eur0(paieOf(P1,i))} − ${eur0(P1[i+1].out)} = ${fm(ba,"var(--mint)",true)}${same(ba,bb)?"":` <span class="muted">·</span> ${fm(bb,"#38BDF8",true)}`}</span></div>
+     <p class="muted" style="font-size:12.5px;margin:6px 0 0;${ba<0?"color:var(--coral)":""}">${ba<0?`Ta paie de ${esc(mn(mk))} ne couvre pas le budget ${dm(esc(mn(nx)))} : corrige ce budget.`:`Ta paie de ${esc(mn(mk))} couvre le budget ${dm(esc(mn(nx)))} : l'excédent comble le découvert, puis peut servir à un remboursement anticipé.`}</p>
+     <button class="btn sm" style="margin-top:8px" data-act="goto-budget" data-mk="${nx}">Corriger le budget ${dm(esc(mn(nx)))} ›</button></div>`; return d; };
   let h=`<section class="card"><div class="ch"><h2>Mon compte juste après chaque paie</h2><span class="s">plafonds respectés · salaire fixe avant impôt ${eur0(netFixeNow())}</span></div>
    <div style="${GRID};font-size:11.5px;margin-top:6px"><div class="muted" style="text-align:left">Paie de</div><div style="color:var(--mint)">🔒 Sûr</div><div style="color:var(--mint)">Balance</div><div style="color:#38BDF8">Possible</div><div style="color:#38BDF8">Balance</div></div>
-   ${P1.map((r,i)=>{ const ba=balOf(P1,i), bb=balOf(P2,i), sB=same(r.B,P2[i].B), sb=same(ba,bb), op=!!opn[r.mk];
-     return `<div style="border-top:1px solid var(--line);padding:8px 0;cursor:pointer" data-act="prev-tog" data-k="${r.mk}"><div style="${GRID}"><div style="text-align:left"><b style="font-weight:600;font-size:13px">${op?"▾":"▸"} ${esc(mLabel(r.mk))}</b></div><div>${fm(r.B,"var(--mint)",false)}</div><div style="background:rgba(255,255,255,.05);border-radius:7px;padding:3px 2px">${fm(ba,"var(--mint)",true)}</div><div>${sB?dot:fm(P2[i].B,"#38BDF8",false)}</div><div style="${sb?"":"background:rgba(255,255,255,.05);"}border-radius:7px;padding:3px 2px">${sb?dot:fm(bb,"#38BDF8",true)}</div></div></div>${op?detail(i):""}`; }).join("")}
-   <p class="muted" style="font-size:12px;margin:8px 0 0">🔒 Sûr = contrats verrouillés et primes marquées sûres. Possible = sûr + ce qui est prévu sans être verrouillé ; il n'apparaît que s'il est différent du sûr. Balance = rentrées − plafonds du mois : positif, ton compte remonte ; négatif, il se creuse. Objectif matelas : ${eur0(cible)} après la paie. Autorisation de découvert : ${eur0(-lim)}. Touche un mois pour le détail.</p></section>`;
+   ${P1.slice(0,N+1).map((r,i)=>{ const ba=balOf(P1,i), bb=balOf(P2,i), sB=same(r.B,P2[i].B), sb=same(ba,bb), op=!!opn[r.mk];
+     return `<div style="border-top:1px solid var(--line);padding:8px 0;cursor:pointer" data-act="prev-tog" data-k="${r.mk}"><div style="${GRID}"><div style="text-align:left"><b style="font-weight:600;font-size:13px">${op?"▾":"▸"} ${esc(mLabel(r.mk))}</b><div class="muted" style="font-size:10.5px;font-weight:400">paie − budget ${dm(esc(mn(addM(r.mk,1))))}</div></div><div>${fm(r.B,"var(--mint)",false)}</div><div style="background:rgba(255,255,255,.05);border-radius:7px;padding:3px 2px">${fm(ba,"var(--mint)",true)}</div><div>${sB?dot:fm(P2[i].B,"#38BDF8",false)}</div><div style="${sb?"":"background:rgba(255,255,255,.05);"}border-radius:7px;padding:3px 2px">${sb?dot:fm(bb,"#38BDF8",true)}</div></div></div>${op?detail(i):""}`; }).join("")}
+   <p class="muted" style="font-size:12px;margin:8px 0 0"><b>Balance</b> = ta paie du mois comparée au budget qu'elle finance, c'est-à-dire celui du <b>mois suivant</b> (paie de novembre − budget de décembre). Positif : la paie couvre le budget, ton compte remonte. Négatif : corrige le budget du mois suivant. <b>Solde</b> = ce qui reste sur ton compte juste après la paie. 🔒 Sûr = contrats verrouillés et primes marquées sûres ; Possible = sûr + prévu sans être verrouillé (affiché seulement s'il diffère). Objectif matelas : ${eur0(cible)}. Autorisation de découvert : ${eur0(-lim)}. Touche un mois pour le détail.</p></section>`;
   h+=`<section class="card"><div class="ch"><h2>Mes commissions prévues</h2><span class="s">net estimé à ${Math.round(Number(p.commRatio||0.75)*100)} % du brut</span></div>
    ${[...C].sort((a,b)=>a.paie.localeCompare(b.paie)).map(c=>`<div class="row"><div class="t" style="white-space:normal"><b style="white-space:normal;overflow:visible;text-overflow:clip;display:block">${esc(c.label||"Commission")}${c.recu?'<span class="tag okk">reçue</span>':c.sure?'<span class="tag okk">sûre</span>':'<span class="tag todo">probable</span>'}</b><small style="white-space:normal;overflow:visible;text-overflow:clip">sur la paie de ${esc(mLabel(c.paie).toLowerCase())} (résultats de ${esc(mLabel(addM(c.paie,-1)).split(" ")[0].toLowerCase())})</small></div><span class="a pos" style="text-align:right;white-space:nowrap">${c.brut?`${eur0(c.brut)} brut<small class="muted" style="display:block;font-size:11.5px">≈ ${eur0(commNet(c))} net</small>`:`${eur0(commNet(c))} net`}</span>
      <button class="ibtn" data-act="comm-edit" data-id="${c.id}" aria-label="Modifier">${ICON.edit||"✎"}</button><button class="ibtn" data-act="comm-sure" data-id="${c.id}" title="Sûre / probable">${c.sure?"✓":"?"}</button><button class="ibtn" data-act="comm-del" data-id="${c.id}" aria-label="Supprimer">${ICON.del}</button></div>`).join("")||'<p class="muted">Aucune commission prévue.</p>'}
@@ -2768,6 +2774,7 @@ document.addEventListener("click",e=>{
     case "paie-f": state.paieF=t.dataset.v; render(); break;
     case "paie-tog": { const k=t.dataset.k; state.paieOpen=Object.assign({},state.paieOpen,{[k]:!(state.paieOpen||{})[k]}); render(); break; }
     case "prev-tog": { const k=t.dataset.k; state.prevOpen=Object.assign({},state.prevOpen,{[k]:!(state.prevOpen||{})[k]}); render(); break; }
+    case "goto-budget": state.tab="budget"; state.budSeg="mois"; state.month=t.dataset.mk; render(); window.scrollTo(0,0); break;
     case "bilan-tog": state.bilanOpen=!state.bilanOpen; render(); break;
     case "gw-list": state.gwList=!state.gwList; render(); break;
     case "gw-grp": { state.gwG=state.gwG||{}; state.gwG[t.dataset.g]=!state.gwG[t.dataset.g]; render(); break; }
