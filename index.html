@@ -445,10 +445,10 @@ function fixedPlan(mk,budget){ // charges fixes prévues du mois (récurrences s
   return {total,paid,list:st};
 }
 function cardCycle(mk){ // achats carte débités à la fin du mois mk (du 20 du mois précédent au 19)
-  const from=addM(mk,-1)+"-20", to=mk+"-19"; let v=0, n=0, ndf=0;
-  for(const m of [addM(mk,-1),mk]) for(const o of opsOf(m)) if(o.card&&o.d>=from&&o.d<=to){ v+=o.amt; n++; if(o.pro&&o.pro.status==="attente"&&o.amt<0) ndf+=Math.min(Number(o.pro.remb||-o.amt),-o.amt); }
+  const from=addM(mk,-1)+"-20", to=mk+"-19"; let v=0, n=0, ndf=0, deb=0, dn=0;
+  for(const m of [addM(mk,-1),mk]) for(const o of opsOf(m)) if(o.card&&o.d>=from&&o.d<=to){ v+=o.amt; n++; if(o.debited){ deb+=o.amt; dn++; } if(o.pro&&o.pro.status==="attente"&&o.amt<0) ndf+=Math.min(Number(o.pro.remb||-o.amt),-o.amt); }
   const bank=((S().prefs||{}).cardBank||{})[mk];
-  return {ndf:Math.round(ndf*100)/100, calc:Math.round(v*100)/100, bank:(bank==null?null:Number(bank)), val:(bank==null?Math.round(v*100)/100:Number(bank)), n, from, to};
+  return {ndf:Math.round(ndf*100)/100, calc:Math.round(v*100)/100, bank:(bank==null?null:Number(bank)), val:(bank==null?Math.round(v*100)/100:Number(bank)), deb:Math.round(deb*100)/100, dn, rest:Math.round(((bank==null?v:Number(bank))-deb)*100)/100, n, from, to};
 }
 function cardRecWin(md){ const from=addM(md,-1)+"-20", to=md+"-19", out=[]; for(const m of [addM(md,-1),md]) for(const x of recStatus(m)) if(!x.paid&&x.r.card&&x.amt<0&&x.date>=from&&x.date<=to) out.push(x); return out; }
 function cardSettled(mk){ return opsOf(mk).some(o=>o.sub==="Règlement carte"&&Number(o.d.slice(8))>=24); }
@@ -532,7 +532,7 @@ function projection(n,withProbable){
   for(const g of ["ess","non"]) for(const x of G0[g].list) rest+=Math.max(0,(x.plaf||0)-x.spent,x.fixTodo);
   rest+=G0.det.todo+Math.max(0,G0.epa.plaf-Math.max(0,G0.epa.spent))+Math.max(0,(G0.tax.plaf||0)-G0.tax.spent,G0.tax.todo);
   // les achats carte du mois sont déjà dans "spent" mais pas encore débités : on les retire du solde
-  let cardPending=0; if(!cardSettled(m0)) cardPending=-cardCycle(m0).val;
+  let cardPending=0; if(!cardSettled(m0)) cardPending=-cardCycle(m0).rest;
   const nd0=paieRecue(m0)?0:ndfDue(m0,true); let B=bal-cardPending-rest+(paieRecue(m0)?0:netFixe+commsOf(m0,withProbable)+nd0)+pendCr(m0);
   const rows=[{mk:m0,B,inc:(paieRecue(m0)?0:netFixe+commsOf(m0,withProbable)+nd0)+pendCr(m0),out:G0.total}];
   for(let i=1;i<=n;i++){ const mk=addM(m0,i), G=planGroups(mk,withProbable), inc=netFixe+commsOf(mk,withProbable)+ndfDue(mk,i===1&&paieRecue(m0))+pendCr(mk); B=B-G.total+inc; rows.push({mk,B,inc,out:G.total}); }
@@ -555,7 +555,7 @@ function accBalance(a){
   if(a.type==="courant"){
     for(const mk of allMonths()){ if(mk<mkOf(a.balanceDate||"0000-00")) continue;
       for(const o of opsOf(mk)){ if(o.acc===a.id && o.d>a.balanceDate && (o.sub!=="Règlement carte"||o.manualReg) && !o.imported && !o.inBal && !o.card && !o.wait) v+=o.amt;
-        else if(o.acc===a.id && o.card && o.debited && o.debAt && o.debAt>a.balanceDate && !o.inBal && !cardSettled(cardMk(o))) v+=o.amt; } }
+        else if(o.acc===a.id && o.card && o.debited && (o.debAt||"9999")>a.balanceDate && !o.inBal && !cardSettled(cardMk(o))) v+=o.amt; } }
   }
   return Math.round(v*100)/100;
 }
@@ -808,7 +808,7 @@ function debitsData(){
   const payPending=!paieRecue(m0)&&!!sal;
   const incPlan=(payPending?plan.list.filter(x=>!x.paid&&x.amt>0).reduce((a,x)=>a+(x===sal?netFixeNow():x.amt),0):0)+pendCr(m0);
   const incExtra=payPending?r2(commsOf(m0,false)+ndfDue(m0,true)):0;
-  const payTot=r2(incPlan+incExtra), cardPart=settled?0:c1.val;
+  const payTot=r2(incPlan+incExtra), cardPart=settled?0:c1.rest;
   const pendNC=pend.filter(x=>!x.r.card), pendCard=settled?[]:cardRecWin(m0);
   const resteTot=r2(pendNC.reduce((a,x)=>a+x.amt,0)+pendCard.reduce((a,x)=>a+x.amt,0)+cardPart);
   const prevision=r2((bal||0)+resteTot), apresPaie=r2(prevision+payTot);
@@ -822,7 +822,7 @@ function debitsHtml(D){
   const sh=(t,v)=>`<div class="row" style="padding:12px 0 4px;border:0;border-top:1px solid var(--line);margin-top:8px"><div class="t"><b style="font-size:14.5px;font-weight:800;color:${CB};text-transform:uppercase;letter-spacing:.02em;white-space:normal">${t}</b></div><span class="a num" style="font-size:14px;font-weight:700;color:${CB}">${sgn(v)}</span></div>`;
   const rw=(l,sub,v)=>`<div class="row" style="padding:6px 0"><div class="t"><b style="font-weight:400;font-size:13px">${esc(l)}</b>${sub?`<small>${esc(sub)}</small>`:""}</div><span class="a num" style="font-size:13px">${sgn(v)}</span></div>`;
   return `<div class="row" style="padding:6px 0 0"><div class="t"><b style="font-size:13px">Solde aujourd'hui</b></div><span class="a num" style="font-size:13px">${sgn(bal||0)}</span></div>
-    ${sh("Carte bancaire, débitée fin "+esc(mn(m0)),sCard)}${settled?"":rw("Achats déjà faits ("+c1.n+")","du "+Number(c1.from.slice(8))+"/"+c1.from.slice(5,7)+" au "+Number(c1.to.slice(8))+"/"+c1.to.slice(5,7),cardPart)}${!settled&&c1.ndf>0.005?`<div class="row" style="padding:2px 0 6px"><div class="t"><b style="font-weight:400;font-size:12.5px;color:${CB}">dont notes de frais, à te faire rembourser</b></div><span class="a num" style="font-size:12.5px;color:${CB}">${eur(c1.ndf)}</span></div><div class="row" style="padding:4px 0 8px"><div class="t"><b style="font-size:13px">Carte hors notes de frais</b><small class="muted" style="display:block;font-size:11.5px">ce qui est vraiment pour toi</small></div><span class="a num" style="font-size:13px;font-weight:600">${eur(sCard+c1.ndf)}</span></div>`:""}${pendCard.map(x=>rw(x.r.label+instTag(x),"abonnement, le "+Number(x.date.slice(8))+" "+mn(x.date.slice(0,7)),x.amt)).join("")}
+    ${sh("Carte bancaire, débitée fin "+esc(mn(m0)),sCard)}${settled?"":rw((c1.dn?"Achats pas encore débités (":"Achats déjà faits (")+(c1.n-c1.dn)+")","du "+Number(c1.from.slice(8))+"/"+c1.from.slice(5,7)+" au "+Number(c1.to.slice(8))+"/"+c1.to.slice(5,7),cardPart)}${!settled&&c1.ndf>0.005?`<div class="row" style="padding:2px 0 6px"><div class="t"><b style="font-weight:400;font-size:12.5px;color:${CB}">dont notes de frais, à te faire rembourser</b></div><span class="a num" style="font-size:12.5px;color:${CB}">${eur(c1.ndf)}</span></div><div class="row" style="padding:4px 0 8px"><div class="t"><b style="font-size:13px">Carte hors notes de frais</b><small class="muted" style="display:block;font-size:11.5px">ce qui est vraiment pour toi</small></div><span class="a num" style="font-size:13px;font-weight:600">${eur(sCard+c1.ndf)}</span></div>`:""}${pendCard.map(x=>rw(x.r.label+instTag(x),"abonnement, le "+Number(x.date.slice(8))+" "+mn(x.date.slice(0,7)),x.amt)).join("")}
     ${sh("Prélèvements à venir",r2(oth.reduce((a,x)=>a+x.amt,0)))}${oth.map(x=>rw(x.r.label,"le "+dl(x),x.amt)).join("")}
     ${cre.length?sh("Mensualités de crédit à venir",r2(cre.reduce((a,x)=>a+x.amt,0)))+cre.map(x=>rw(x.r.label,"le "+dl(x),x.amt)).join(""):""}
     <div class="row" style="padding:8px 0 4px;border-top:1px solid var(--line);margin-top:10px"><div class="t"><b style="font-size:13px">Reste à débiter</b></div><span class="a num" style="font-size:13px">${sgn(resteTot)}</span></div>
@@ -843,7 +843,7 @@ function vHome(){
   const incPlan=(payPending?plan.list.filter(x=>!x.paid&&x.amt>0).reduce((a,x)=>a+(x===sal?netFixeNow():x.amt),0):0)+pendCr(m0);
   const incExtra=payPending?r2(commsOf(m0,false)+ndfDue(m0,true)):0;
   const payTot=r2(incPlan+incExtra);
-  const cardPart=settled?0:c1.val;
+  const cardPart=settled?0:c1.rest;
   const pendNC=pend.filter(x=>!x.r.card), pendCard=settled?[]:cardRecWin(m0);
   const resteTot=r2(pendNC.reduce((a,x)=>a+x.amt,0)+pendCard.reduce((a,x)=>a+x.amt,0)+cardPart);
   const prevision=r2((bal||0)+resteTot), apresPaie=r2(prevision+payTot);
@@ -2434,7 +2434,7 @@ function vFonds(){
   const p=S().prefs; const cible=Number(p.fondsCible||p.coussinCible||0);
   const accs=fondsAccs(); const actuel=fondsTotal();
   const fix=-fixedPlan((()=>{ let g=nowMk(); for(let i=0;i<4&&!fixedPlan(g).total;i++) g=addM(g,1); return g; })()).total;
-  const cc=S().accounts.find(a=>a.id==="cc"); const bal=cc?accBalance(cc):0; const cur=cardSettled(nowMk())?addM(nowMk(),1):nowMk(); const virt=bal+cardCycle(cur).val;
+  const cc=S().accounts.find(a=>a.id==="cc"); const bal=cc?accBalance(cc):0; const cur=cardSettled(nowMk())?addM(nowMk(),1):nowMk(); const virt=bal+cardCycle(cur).rest;
   const pct=cible?Math.min(100,Math.max(0,actuel/cible*100)):0;
   const yr=nowMk().slice(0,4); const vers=[]; for(const m of allMonths()) if(m.startsWith(yr)) for(const o of opsOf(m)) if(o.cat==="epa"&&o.sub==="Livrets") vers.push(o);
   let h=`<section class="glass hero"><div class="k">Fonds d'urgence · ${esc(fondsParts().map(x=>x.a.name+(x.pct<100?" "+x.pct+" %":"")).join(" + ")||"aucun compte coché")}</div>
