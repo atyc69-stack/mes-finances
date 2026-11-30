@@ -1809,8 +1809,12 @@ function vPrevision(){
       <div class="muted" style="font-size:12px;margin-top:6px">Marge disponible : ${eur0(marge)}${mine&&ua>0?(ua>marge+0.5?` · <b style="color:var(--coral)">tu dépasses la marge de ${eur0(ua-marge)}</b>`:` · tu utilises ${Math.round(ua/marge*100)} % de la marge`):""}</div>
       ${mine&&ua>0?`<div style="display:flex;justify-content:space-between;gap:8px;border:1px solid #F59E0B;border-radius:10px;padding:6px 10px;margin-top:8px;font-size:12.5px"><span>Solde ${dm(esc(mn(mk)))} après usage</span><span class="num"><span class="muted" style="text-decoration:line-through">${sgn(P1[i].B,eur0)}</span> → ${fm(P1[i].B-ua,"var(--mint)",true)}</span></div>`:""}`; }
     d+=`<div class="muted" style="font-size:12px;margin-top:14px;text-transform:uppercase">Détail du budget ${dm(esc(mn(nx)))} que cette paie finance</div>`;
-    const blk=(t,list)=>{ list=list.filter(x=>x[1]>0.5); return list.length?`<div class="muted" style="font-size:12px;margin-top:6px">${t}</div>`+list.map(x=>line(esc(x[0]),eur0(x[1]))).join(""):""; };
-    d+=blk("Essentiel",G.ess.list.map(x=>[keyLabel(x.key),x.plaf||0]))+blk("Non essentiel",G.non.list.map(x=>[keyLabel(x.key),x.plaf||0]))+blk("Dettes et épargne",[["Crédits",G.det.plaf||0],["Épargne",G.epa.plaf||0]]);
+    const pe=state.plafEdit;
+    const lineE=x=>{ const k=x[2];
+      if(pe&&pe.k===k&&pe.mk===nx) return `<div style="border:1px solid #F59E0B;border-radius:10px;padding:8px 10px;margin-top:4px;font-size:12.5px"><div>${esc(x[0])} <span class="muted">· plafond actuel ${eur0(x[1])}</span></div><div style="display:flex;gap:6px;align-items:center;margin-top:6px"><input class="in num" id="pe-amt" inputmode="decimal" value="${String(Math.round(x[1]*100)/100).replace(".",",")}" style="flex:1"> €</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn sm pri" data-act="plaf-save" data-s="m">Ce mois seulement</button><button class="btn sm" data-act="plaf-save" data-s="all">Tous les mois</button><button class="btn sm" data-act="plaf-cancel">Annuler</button></div><div class="muted" style="font-size:11.5px;margin-top:4px">« Ce mois seulement » ne change que ${esc(mn(nx))}. « Tous les mois » change aussi les autres mois sans réglage propre.</div></div>`;
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin-top:4px;font-size:12.5px"><span>${esc(x[0])}</span><span style="display:flex;align-items:center;gap:6px"><b class="num">${eur0(x[1])}</b><button class="ibtn" data-act="plaf-edit" data-k="${esc(k)}" data-mk="${nx}" aria-label="Modifier le plafond" style="width:30px;height:30px">${ICON.edit}</button></span></div>`; };
+    const blk=(t,list)=>{ list=list.filter(x=>x[1]>0.5||(pe&&pe.k===x[2]&&pe.mk===nx)); return list.length?`<div class="muted" style="font-size:12px;margin-top:6px">${t}</div>`+list.map(x=>(x[2]&&!x[3])?lineE(x):line(esc(x[0]),eur0(x[1]))).join(""):""; };
+    d+=blk("Essentiel",G.ess.list.map(x=>[keyLabel(x.key),x.plaf||0,x.key,x.auto]))+blk("Non essentiel",G.non.list.map(x=>[keyLabel(x.key),x.plaf||0,x.key,x.auto]))+blk("Dettes et épargne",[["Crédits",G.det.plaf||0],["Épargne",G.epa.plaf||0,"epa",false]]);
     const tx=G.tax.plaf||0, tx2=G2.tax.plaf||0;
     if(tx>0.5||tx2>0.5) d+=`<div class="muted" style="font-size:12px;margin-top:6px">Impôt prélevé à la source</div>`+line("Prélèvement",eur0(tx)+(tx2-tx>0.5?` <span style="color:#38BDF8;font-weight:400">(+ ${eur0(tx2-tx)} si le possible arrive)</span>`:""),"var(--coral)");
     d+=`</div>`; return d; };
@@ -2086,7 +2090,7 @@ function vLeaks(mk){
   // 4. FDJ
   let fdj=0; for(const m of allMonths()) if(m.startsWith(yr)) for(const o of opsOf(m)) if(o.cat==="jeu") fdj+=o.amt;
   let gains=0; for(const m of allMonths()) if(m.startsWith(yr)) for(const o of opsOf(m)) if((o.cat==="rev"||o.cat==="ent_gain")&&/Gains FDJ/.test(o.sub||"")) gains+=o.amt;
-  if(fdj<0) items.push({ic:"🎟️",col:"rgba(248,113,113,.14)",t:`Jeux FDJ : ${eur(-fdj)} misés en ${yr}, ${eur(gains)} de gains saisis`,p:`Solde net : ${sgn(fdj+gains)}. Plafond du mois : ${(S().plafonds||{})["non:jeu"]==null?"aucun":eur0((S().plafonds||{})["non:jeu"])}.`});
+  if(fdj<0) items.push({ic:"🎟️",col:"rgba(248,113,113,.14)",t:`Jeux FDJ : ${eur(-fdj)} misés en ${yr}, ${eur(gains)} de gains saisis`,p:`Solde net : ${sgn(fdj+gains)}. Plafond du mois : ${(S().plafonds||{})["non:jeu"]==null?"aucun":eur0(plafVal((S().plafonds||{})["non:jeu"],nowMk()))}.`});
   // 5. dépassements de plafond
   const PG=planGroups(mk); const over=[...PG.ess.list,...PG.non.list].filter(x=>x.plaf!=null&&x.spent>x.plaf+0.5);
   if(over.length) items.push({ic:"⚠️",col:"rgba(255,122,107,.14)",t:`${over.length} plafond${over.length>1?"s":""} dépassé${over.length>1?"s":""} ce mois`,p:over.map(x=>catName(x.cat)+" : "+eur0(x.spent)+" pour "+eur0(x.plaf)).join(" · ")});
@@ -2786,6 +2790,14 @@ document.addEventListener("click",e=>{
     case "goto-budget": state.tab="budget"; state.budSeg="mois"; state.month=t.dataset.mk; render(); window.scrollTo(0,0); break;
     case "sim-full": state.sim={mk:t.dataset.mk,raw:String(Math.round(Number(t.dataset.v))),amt:Math.round(Number(t.dataset.v))}; render(); break;
     case "sim-clear": state.sim=null; render(); break;
+    case "plaf-edit": state.plafEdit={k:t.dataset.k,mk:t.dataset.mk}; render(); break;
+    case "plaf-cancel": state.plafEdit=null; render(); break;
+    case "plaf-save": { const pe=state.plafEdit, el=$("#pe-amt"); if(!pe||!el) break; const v=parseAmt(el.value.trim()); if(!isFinite(v)||v<0){ toast("Montant invalide"); break; }
+      const P=S().plafonds=S().plafonds||{}, cur=P[pe.k];
+      if(cur&&typeof cur==="object"&&(cur.auto||cur.autoTax)){ toast("Ce plafond est automatique"); break; }
+      if(t.dataset.s==="m"){ if(cur&&typeof cur==="object") P[pe.k]=Object.assign({},cur,{m:Object.assign({},cur.m,{[pe.mk]:v})}); else P[pe.k]={v:(typeof cur==="number"?cur:0),m:{[pe.mk]:v}}; }
+      else { if(cur&&typeof cur==="object"){ const m=Object.assign({},cur.m); delete m[pe.mk]; P[pe.k]=Object.assign({},cur,{v:v,m:m}); } else P[pe.k]=v; }
+      state.plafEdit=null; saveSettings(); render(); toast("Plafond enregistré"); break; }
     case "bilan-tog": state.bilanOpen=!state.bilanOpen; render(); break;
     case "gw-list": state.gwList=!state.gwList; render(); break;
     case "gw-grp": { state.gwG=state.gwG||{}; state.gwG[t.dataset.g]=!state.gwG[t.dataset.g]; render(); break; }
