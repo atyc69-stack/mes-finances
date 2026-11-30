@@ -554,7 +554,8 @@ function accBalance(a){
   let v=Number(a.balance);
   if(a.type==="courant"){
     for(const mk of allMonths()){ if(mk<mkOf(a.balanceDate||"0000-00")) continue;
-      for(const o of opsOf(mk)){ if(o.acc===a.id && o.d>a.balanceDate && (o.sub!=="Règlement carte"||o.manualReg) && !o.imported && !o.inBal && !o.card && !o.wait) v+=o.amt; } }
+      for(const o of opsOf(mk)){ if(o.acc===a.id && o.d>a.balanceDate && (o.sub!=="Règlement carte"||o.manualReg) && !o.imported && !o.inBal && !o.card && !o.wait) v+=o.amt;
+        else if(o.acc===a.id && o.card && o.debited && o.debAt && o.debAt>a.balanceDate && !o.inBal && !cardSettled(cardMk(o))) v+=o.amt; } }
   }
   return Math.round(v*100)/100;
 }
@@ -686,7 +687,7 @@ function vPtList(k){
 /* ---------- DIVISER UNE DÉPENSE ---------- */
 function splSibs(o){ if(!o.spl) return [o]; return opsOf(mkOf(o.d)).filter(x=>x.spl===o.spl); }
 function splTotal(o){ return r2(splSibs(o).reduce((a,x)=>a+x.amt,0)); }
-function splFlag(o,f){ for(const x of splSibs(o)) x[f]=true; }
+function splFlag(o,f){ for(const x of splSibs(o)){ x[f]=true; if(f==="debited"&&!x.debAt) x.debAt=todayISO(); } }
 function splOptions(sel){ let h=""; for(const c of cats().filter(c=>c.kind==="dep"||c.kind==="cre")){ if(!c.subs.length) continue; h+=`<optgroup label="${esc(c.name)}">`+c.subs.map(sb=>{ const v=c.id+"|"+sb; return `<option value="${esc(v)}" ${v===sel?"selected":""}>${esc(c.name)} › ${esc(sb)}</option>`; }).join("")+`</optgroup>`; } return h; }
 function splitForm(o,mk){
   const S0=state.split; if(!S0||S0.id!==o.id||S0.mk!==mk) return "";
@@ -2738,7 +2739,7 @@ document.addEventListener("click",e=>{
     case "hr-close": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ const rem=r2(-o.amt-hrGot(o)); o.health="rembourse_ok"; o.hnet=rem>0?rem:0; Store.saveMonth(t.dataset.mk); state.hrOpen=null; render(); toast("Clos : "+eur(rem)+" restent à ta charge"); } break; }
     case "st-f": state.stF=t.dataset.k; render(); break;
     case "pt-f": state.ptF=t.dataset.k; render(); break;
-    case "op-deb": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ const was=!!o.debited; for(const x of splSibs(o)){ if(was) delete x.debited; else x.debited=true; } Store.saveMonth(t.dataset.mk); render(); } break; }
+    case "op-deb": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ const was=!!o.debited; for(const x of splSibs(o)){ if(was){ delete x.debited; delete x.debAt; } else { x.debited=true; x.debAt=todayISO(); } } Store.saveMonth(t.dataset.mk); render(); toast(was?"Pointage retiré : solde remis comme avant":"Solde mis à jour : "+eur0(o.amt)); } break; }
     case "vu-all": { for(const e of ptLists().vuRec){ const r=e.x.r, mk=e.m; setMonthOps(mk,[...opsOf(mk),{id:uid(),d:e.x.date,amt:recAmount(r,mk),label:r.label,cat:r.cat,sub:r.sub,acc:r.acc||"cc",fixed:kindOf(r.cat)==="dep",recId:r.id,note:"",card:true,bank:true}]); } for(const o of ptLists().vu){ splFlag(o,"bank"); } for(const m of allMonths()) Store.saveMonth(m); render(); toast("Tout est noté « vu sur mon relevé »"); break; }
     case "deb-grp": { for(const o of cardAllOps()) if(cardMk(o)===t.dataset.mk) splFlag(o,"debited"); for(const m of allMonths()) Store.saveMonth(m); render(); toast("Achats validés comme débités"); break; }
     case "deb-all": { for(const o of ptLists().deb){ splFlag(o,"debited"); } for(const m of allMonths()) Store.saveMonth(m); render(); toast("Tout est noté « débité »"); break; }
