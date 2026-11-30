@@ -549,13 +549,14 @@ function lowPoint(mk,start){
 function bar(ratio){ const over=ratio>1; return `<div class="track" style="height:9px"><i style="width:${Math.min(100,Math.max(0,ratio*100))}%;background:${over?"var(--coral)":"var(--mint)"}"></i></div>`; }
 function budgetFor(key){ const b=S().budgets||{}; return (key in b)?Number(b[key]):null; }
 function pendCr(mk){ return r2(opsOf(mk).filter(o=>o.wait&&o.amt>0).reduce((a,o)=>a+o.amt,0)); }
+function stampDeb(){ for(const m of allMonths()){ let ch=false; for(const o of opsOf(m)) if(o.card&&o.debited&&o.debAt!=="0000-00-00"){ o.debAt="0000-00-00"; ch=true; } if(ch) Store.saveMonth(m); } }
 function accBalance(a){
   if(a.balance==null) return null;
   let v=Number(a.balance);
   if(a.type==="courant"){
     for(const mk of allMonths()){ if(mk<mkOf(a.balanceDate||"0000-00")) continue;
       for(const o of opsOf(mk)){ if(o.acc===a.id && o.d>a.balanceDate && (o.sub!=="Règlement carte"||o.manualReg) && !o.imported && !o.inBal && !o.card && !o.wait) v+=o.amt;
-        else if(o.acc===a.id && o.card && o.debited && (o.debAt||"9999")>a.balanceDate && !o.inBal && !cardSettled(cardMk(o))) v+=o.amt; } }
+        else if(o.acc===a.id && o.card && o.debited && (o.debAt||"9999")>=a.balanceDate && !o.inBal && !cardSettled(cardMk(o))) v+=o.amt; } }
   }
   return Math.round(v*100)/100;
 }
@@ -3032,7 +3033,7 @@ document.addEventListener("submit",e=>{
     { const ni=parseInt($("#r-inst").value,10); if(!once&&r.start&&ni>=2&&ni<=12){ r.inst=ni; r.end=addM(r.start,ni-1); } else delete r.inst; }
     S().recurring=[...S().recurring.filter(x=>x.id!==r.id),r]; saveSettings(); state.editRec=null; state.recNew=false; render(); toast("Récurrence enregistrée");
   }
-  if(f.id==="accForm"){ const a=S().accounts.find(x=>x.id===f.dataset.id); a.name=$("#a-name").value.trim()||a.name; a.bank=$("#a-bank").value.trim(); { const ty=$("#a-type"); if(ty&&["livret","placement"].includes(ty.value)) a.type=ty.value; } const b=$("#a-bal").value.trim(), oldB=a.balance, oldD=a.balanceDate; a.balance=b===""?null:parseAmt(b); const dv=$("#a-date").value||todayISO(), same=(oldB==null&&a.balance==null)||(oldB!=null&&a.balance===Number(oldB)); a.balanceDate=(same&&dv===todayISO()&&oldD)?oldD:dv; saveSettings(); state.editAcc=null; render(); toast("Compte mis à jour"); }
+  if(f.id==="accForm"){ const a=S().accounts.find(x=>x.id===f.dataset.id); a.name=$("#a-name").value.trim()||a.name; a.bank=$("#a-bank").value.trim(); { const ty=$("#a-type"); if(ty&&["livret","placement"].includes(ty.value)) a.type=ty.value; } const b=$("#a-bal").value.trim(), oldB=a.balance, oldD=a.balanceDate; a.balance=b===""?null:parseAmt(b); const dv=$("#a-date").value||todayISO(), same=(oldB==null&&a.balance==null)||(oldB!=null&&a.balance===Number(oldB)); a.balanceDate=(same&&dv===todayISO()&&oldD)?oldD:dv; if(a.id==="cc"&&!same) stampDeb(); saveSettings(); state.editAcc=null; render(); toast("Compte mis à jour"); }
   if(f.id==="crForm"){ const c=S().credits.find(x=>x.id===f.dataset.id); const today=todayISO(); const old=crdAt(c,today);
     c.name=$("#c-name").value.trim()||c.name; c.mens=parseAmt($("#c-mens").value)||c.mens;
     const rt=$("#c-rate").value.trim(); const nr=rt===""?null:parseAmt(rt); if(nr!==c.rate){ c.rate=nr; c.rateEst=false; }
@@ -3223,7 +3224,7 @@ function doImportCSV(){
   const p=state.importPreview; if(!p) return; const by={};
   for(const o of p.ops){ (by[mkOf(o.d)]=by[mkOf(o.d)]||[]).push(o); }
   for(const [mk,list] of Object.entries(by)){ const rid=new Set(list.filter(o=>o.replaceId).map(o=>o.replaceId)); const clean=list.map(o=>{ const c=Object.assign({},o); delete c.replaceId; delete c.replaceNote; delete c.etfGroup; return c; }); setMonthOps(mk,[...opsOf(mk).filter(o=>!rid.has(o.id)),...clean]); }
-  if(p.balance!=null && /compte courant/.test(p.source)){ const cc=S().accounts.find(a=>a.id==="cc"); cc.balance=p.balance; cc.balanceDate=state.importBalanceDate||todayISO(); saveSettings(); }
+  if(p.balance!=null && /compte courant/.test(p.source)){ const cc=S().accounts.find(a=>a.id==="cc"); cc.balance=p.balance; cc.balanceDate=state.importBalanceDate||todayISO(); stampDeb(); saveSettings(); }
   if(p.matched&&p.matched.length){ const ms=new Set(p.matched); for(const m of allMonths()){ let ch=false; for(const o of opsOf(m)) if(ms.has(o.id)&&!o.bank){ o.bank=true; ch=true; } if(ch) Store.saveMonth(m); } }
   if(p.card) state.reco={cycTot:p.cycTot,dmin:p.dmin,dmax:p.dmax,added:p.ops.length,missing:(p.missing||[]).length};
   toast(p.ops.length+" opérations importées"+(p.card?" · rapprochement fait":"")); state.importPreview=null; render();
