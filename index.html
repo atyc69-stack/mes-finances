@@ -549,13 +549,13 @@ function lowPoint(mk,start){
 function bar(ratio){ const over=ratio>1; return `<div class="track" style="height:9px"><i style="width:${Math.min(100,Math.max(0,ratio*100))}%;background:${over?"var(--coral)":"var(--mint)"}"></i></div>`; }
 function budgetFor(key){ const b=S().budgets||{}; return (key in b)?Number(b[key]):null; }
 function pendCr(mk){ return r2(opsOf(mk).filter(o=>o.wait&&o.amt>0).reduce((a,o)=>a+o.amt,0)); }
-function stampDeb(){ for(const m of allMonths()){ let ch=false; for(const o of opsOf(m)) if(o.card&&o.debited&&o.debAt!=="0000-00-00"){ o.debAt="0000-00-00"; ch=true; } if(ch) Store.saveMonth(m); } }
+function stampDeb(){ for(const m of allMonths()){ let ch=false; for(const o of opsOf(m)){ if(o.card&&o.debited&&o.debAt!=="0000-00-00"){ o.debAt="0000-00-00"; ch=true; } if(o.pointAt&&o.pointAt!=="0000-00-00"){ o.pointAt="0000-00-00"; ch=true; } } if(ch) Store.saveMonth(m); } }
 function accBalance(a){
   if(a.balance==null) return null;
   let v=Number(a.balance);
   if(a.type==="courant"){
     for(const mk of allMonths()){ if(mk<addM(mkOf(a.balanceDate||"2000-01-01"),-1)) continue;
-      for(const o of opsOf(mk)){ if(o.acc===a.id && o.d>a.balanceDate && (o.sub!=="Règlement carte"||o.manualReg) && !o.imported && !o.inBal && !o.card && !o.wait) v+=o.amt;
+      for(const o of opsOf(mk)){ if(o.acc===a.id && (o.d>a.balanceDate||(o.pointAt&&o.pointAt>=a.balanceDate)) && (o.sub!=="Règlement carte"||o.manualReg) && !o.imported && !o.inBal && !o.card && !o.wait) v+=o.amt;
         else if(o.acc===a.id && o.card && o.debited && (o.debAt||"9999")>=a.balanceDate && !o.inBal && !cardSettled(cardMk(o))) v+=o.amt; } }
   }
   return Math.round(v*100)/100;
@@ -2766,7 +2766,7 @@ document.addEventListener("click",e=>{
     case "av-debit": state.avDebit=t.dataset.mk; render(); break;
     case "av-debit-no": state.avDebit=null; render(); break;
     case "reco-close": state.reco=null; render(); break;
-    case "rec-pay-all": { const mk=t.dataset.mk; const add=[]; for(const id of (t.dataset.rids||"").split(",")){ const r=S().recurring.find(x=>x.id===id); if(!r) continue; const d=mk+"-"+pad(Math.min(r.day||1,lastDay(mk))); add.push({id:uid(),d,amt:recAmount(r,mk),label:r.label,cat:r.cat,sub:r.sub,acc:r.acc||"cc",fixed:kindOf(r.cat)==="dep",recId:r.id,note:"",card:!!r.card}); }
+    case "rec-pay-all": { const mk=t.dataset.mk; const add=[]; for(const id of (t.dataset.rids||"").split(",")){ const r=S().recurring.find(x=>x.id===id); if(!r) continue; const d=mk+"-"+pad(Math.min(r.day||1,lastDay(mk))); add.push({id:uid(),d,amt:recAmount(r,mk),label:r.label,cat:r.cat,sub:r.sub,acc:r.acc||"cc",fixed:kindOf(r.cat)==="dep",recId:r.id,note:"",card:!!r.card,...(r.card?{}:{pointAt:todayISO()})}); }
       if(add.length){ setMonthOps(mk,[...opsOf(mk),...add]); state.avJust.cre=true; render(); toast(add.length+" échéances pointées"); } break; }
     case "spl-open": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(!o) break; const k=(o.cat||"")+"|"+(o.sub||""); state.split={mk:t.dataset.mk,id:o.id,lines:[{k,amt:""},{k,amt:""}]}; render(); setTimeout(()=>{ splReste(); const f=$("#splitForm"); if(f) f.scrollIntoView({block:"center",behavior:"smooth"}); const i=f&&f.querySelector("[data-spl-amt]"); if(i) i.focus(); },60); break; }
     case "spl-add": { splRead(); state.split.lines.push({k:state.split.lines[state.split.lines.length-1].k,amt:""}); render(); setTimeout(splReste,30); break; }
@@ -2817,7 +2817,7 @@ document.addEventListener("click",e=>{
       state.mvKey=null; saveSettings(); render(); toast("Date décalée au "+Number(d.slice(8))+"/"+d.slice(5,7)); break; }
     case "rec-pay": { const r=S().recurring.find(x=>x.id===t.dataset.rid); const mk=t.dataset.mk; if(!r) break;
       const d=(r.mv&&r.mv[mk])||(mk+"-"+pad(Math.min(r.day||1,lastDay(mk))));
-      setMonthOps(mkOf(d),[...opsOf(mkOf(d)),{id:uid(),d,amt:recAmount(r,mk),label:r.label,cat:r.cat,sub:r.sub,acc:r.acc||"cc",fixed:kindOf(r.cat)==="dep",recId:r.id,note:"",card:!!r.card,...(t.dataset.seen?{bank:true}:{})}]); state.avJust[r.id]=true; render(); toast(r.card?"Enregistré sur la carte":"Pointé : débité"); break; }
+      setMonthOps(mkOf(d),[...opsOf(mkOf(d)),{id:uid(),d,amt:recAmount(r,mk),label:r.label,cat:r.cat,sub:r.sub,acc:r.acc||"cc",fixed:kindOf(r.cat)==="dep",recId:r.id,note:"",card:!!r.card,...(r.card?{}:{pointAt:todayISO()}),...(t.dataset.seen?{bank:true}:{})}]); state.avJust[r.id]=true; render(); toast(r.card?"Enregistré sur la carte":"Pointé : débité"); break; }
     case "edit-rec": state.editRec=t.dataset.id; render(); window.scrollTo({top:0,behavior:"smooth"}); break;
     case "cancel-rec": state.editRec=null; state.recNew=false; render(); break;
     case "av-eq": { const a=$("#av-amt"), r=$("#av-remb"); if(a&&r){ r.value=a.value; avReste(); } break; }
