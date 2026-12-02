@@ -1271,7 +1271,7 @@ function parseTicketU(text){ text=text.replace(/[ \t\u00a0]+/g," ");
   const g=rx=>{ const m=text.match(rx); return m?n2(m[1]):0; };
   const learn=S().prefs.ticketLearn||{};
   for(const it of items){ const k=tkNorm(it.name);
-    it.c=learn[k]||(!it.T&&it.tva!=="11"&&(/^APERITIFS?$|ALCOOL|^VINS|BIERES|SPIRITUEUX|CHAMPAGNE/.test(it.sec)||/PASTIS|RICARD|WHISK|VODKA|RHUM|\bGIN\b|BIERE|\bVIN\b|CHAMPAGNE|CIDRE|PORTO|MARTINI/.test(it.name))?"alc":it.T?"alim":/PAPIER|PARFUMERIE|HYGIENE|ENTRETIEN|LESSIVE|DROGUERIE|SOIN|COTON|DENTAIRE|RASAGE|BEBE|MOUCHOIR/.test(it.sec)||/EPONGE|ESSUIE|LAVETTE|VAISSELLE|NETTOY|DETERGENT|JAVEL|POUBELLE|SAVON|SHAMPO|DENTIFRICE|DOUCHE/.test(it.name)?"hyg":it.tva==="11"?"alim":"mai"); it.c0=it.c; }
+    it.c=learn[k]||(!it.T&&it.tva!=="11"&&(/^APERITIFS?$|ALCOOL|^VINS|BIERES|SPIRITUEUX|CHAMPAGNE/.test(it.sec)||/PASTIS|RICARD|WHISK|VODKA|RHUM|\bGIN\b|BIERE|\bVIN\b|CHAMPAGNE|CIDRE|PORTO|MARTINI/.test(it.name))?"alc":it.T?"alim":/PAPIER|PARFUMERIE|HYGIENE|ENTRETIEN|LESSIVE|DROGUERIE|SOIN|COTON|DENTAIRE|RASAGE|BEBE|MOUCHOIR|VAISSELLE|MENAGE|LESSIVES?/.test(it.sec)||/EPONGE|ESSUIE|LAVETTE|VAISSELLE|NETTOY|DETERGENT|JAVEL|POUBELLE|SAVON|SHAMPO|DENTIFRICE|DOUCHE|LAVE[ -]?VAIS|VSL|DESINCRUST|\\bLIK\\b|\\bL\\.?V\\.?\\b|FINISH|SOMAT|CALGON|FAIRY|SEL REGEN|REGENERANT|ADOUCISS|RINCAGE|DEGRAISS|VITRES|WC\\b|DESODOR|ASSOUPLISS|ANTICALCAIRE|DECAPANT|SAC POUBELLE|DEODORANT|RASOIR|COTON|SERVIETTE HYG|TAMPON|MOUCHOIR/.test(it.name)?"hyg":it.tva==="11"?"alim":"mai"); it.c0=it.c; }
   const dm=text.match(/(\d\d)\/(\d\d)\/(\d\d)\s+(\d\d):(\d\d)/);
   let cb=0; for(const m of text.matchAll(/^ ?CB\b(?![^\n]*TRD)[^\n]*?(\d+,\d\d) ?€? ?$/gm)) cb+=n2(m[1]);
   return {items,total:g(/TOTAL \[\d+\] Articles\s+(\d+,\d\d)/),elig:g(/éligibles TR\s+(\d+,\d\d)/),tr:g(/Payé en TITRES RESTAURANT\s+(\d+,\d\d)/),cu:g(/PAIEMENT € CARTE U\s+(\d+,\d\d)/),cb:r2(cb),
@@ -2027,6 +2027,22 @@ function gwItems(mk){
   return items.sort((a,b)=>b.gt-a.gt||a.grp.localeCompare(b.grp)||b.cost-a.cost);
 }
 function gwData(mk){ const P=S().prefs; P.gw=P.gw||{}; return P.gw[mk]=P.gw[mk]||{}; }
+function gwVenn(reg,unit){
+    const lab=(key,px,py,extra)=>{ const g=reg[key]; if(!g) return `<text x="${px}" y="${py+4}" text-anchor="middle" font-size="12" fill="#ffffff" opacity=".35">·</text>`; return `<text x="${px}" y="${py-3}" text-anchor="middle" font-size="17" font-weight="800" fill="#fff">${g.n}</text><text x="${px}" y="${py+10}" text-anchor="middle" font-size="11.5" fill="#fff">${Math.round(g.v)} €</text>`+(extra?`<text x="${px}" y="${py+21}" text-anchor="middle" font-size="9.5" fill="#4ADE80" font-weight="700">${extra}</text>`:""); };
+    const z=reg[""]||{n:0,v:0};
+    return `<svg viewBox="0 0 380 330" style="width:100%;max-width:420px;display:block;margin:10px auto 2px" role="img" aria-label="Schéma des trois cercles">
+    <circle cx="135" cy="110" r="88" fill="#D946A8" fill-opacity=".30" stroke="#D946A8" stroke-width="2"/>
+    <circle cx="245" cy="110" r="88" fill="#6C8CFF" fill-opacity=".30" stroke="#6C8CFF" stroke-width="2"/>
+    <circle cx="190" cy="205" r="88" fill="#F59E4B" fill-opacity=".30" stroke="#F59E4B" stroke-width="2"/>
+    <text x="70" y="14" font-size="13" font-weight="700" fill="#F472C8" text-anchor="middle">Ce que j'aime</text>
+    <text x="310" y="14" font-size="13" font-weight="700" fill="#8FA8FF" text-anchor="middle">Essentiel</text>
+    <text x="190" y="322" font-size="13" font-weight="700" fill="#F59E4B" text-anchor="middle">Ça me rapporte</text>
+    ${lab("j",98,100)}${lab("e",282,100)}${lab("r",190,262)}${lab("je",190,72)}${lab("jr",146,180)}${lab("er",234,180)}${lab("jer",190,138,"sweet spot")}
+    <circle cx="335" cy="262" r="30" fill="#FF7A6B" fill-opacity=".12" stroke="#FF7A6B" stroke-width="2" stroke-dasharray="4 3"/>
+    ${z.n?`<text x="335" y="259" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">${z.n}</text><text x="335" y="272" text-anchor="middle" font-size="9.5" fill="#fff">${Math.round(z.v)} €</text>`:`<text x="335" y="266" text-anchor="middle" font-size="12" fill="#fff" opacity=".35">·</text>`}
+    <text x="335" y="306" font-size="10" font-weight="700" fill="#FF7A6B" text-anchor="middle">0 cercle</text></svg>
+    <div class="muted" style="font-size:11px;text-align:center;margin-bottom:4px">Dans chaque zone : le nombre de dépenses, puis le montant ${unit||"du mois"}.</div>`;
+}
 function vGW(mk){
   const items=gwItems(mk); const D=((S().prefs||{}).gw||{})[mk]||{}; const hr=gwHourly(mk);
   const H=hr>0?(c=>{ const h=c/hr; return h<10?(Math.round(h*10)/10).toString().replace(".",",")+" h":Math.round(h)+" h"; }):()=>"";
@@ -2351,14 +2367,16 @@ function ouYear(){ const now=nowMk(), yr=now.slice(0,4), by={}; let dep=0;
   for(let m=yr+"-01";m<=now;m=addM(m,1)){ const t=totals(m); dep+=t.dep; for(const [c,v] of Object.entries(t.byCat)) by[c]=(by[c]||0)+v; }
   return ouBlock(by,dep,"Où part l'argent, sur l'année","depuis janvier "+yr,"Aucune dépense depuis janvier."); }
 function gwUnnoted(m){ const D=((S().prefs||{}).gw||{})[m]||{}; return gwItems(m).filter(x=>!(D[x.k]&&D[x.k].done)).length; }
-function vGWYear(){ const now=nowMk(), yr=now.slice(0,4), B={3:[0,0],2:[0,0],1:[0,0],0:[0,0]}; let nTot=0,nDone=0; const miss=[];
+function vGWYear(){ const now=nowMk(), yr=now.slice(0,4), B={3:[0,0],2:[0,0],1:[0,0],0:[0,0]}, reg={}; let nTot=0,nDone=0; const miss=[];
   for(let m=yr+"-01";m<=now;m=addM(m,1)){ const it=gwItems(m); if(!it.length) continue; const D=((S().prefs||{}).gw||{})[m]||{}; let mm=0;
-    for(const x of it){ nTot++; const d=D[x.k]; if(d&&d.done){ nDone++; const s=(d.j?1:0)+(d.e?1:0)+(d.r?1:0); B[s][0]++; B[s][1]+=x.cost; } else mm++; } if(mm) miss.push([m,mm]); }
+    for(const x of it){ nTot++; const d=D[x.k]; if(d&&d.done){ nDone++; const s=(d.j?1:0)+(d.e?1:0)+(d.r?1:0); B[s][0]++; B[s][1]+=x.cost; const key=(d.j?"j":"")+(d.e?"e":"")+(d.r?"r":""); const g=reg[key]=reg[key]||{n:0,v:0}; g.n++; g.v+=x.cost; } else mm++; } if(mm) miss.push([m,mm]); }
   let h=`<section class="card"><div class="ch"><h2>Paradox Golden Way, sur l'année</h2><span class="s">${yr}</span></div>`;
   if(!nTot) return h+`<p class="muted">Rien de non essentiel à passer en revue depuis janvier.</p></section>`;
   const rows=[[3,"3 cercles : le sweet spot","#4ADE80"],[2,"2 cercles : à garder","#38BDF8"],[1,"1 cercle : à questionner","#FFB86B"],[0,"0 cercle : à éliminer","#FF7A6B"]];
-  h+=`<div class="muted" style="font-size:12.5px;margin-bottom:6px">${nDone} dépense${nDone>1?"s":""} notée${nDone>1?"s":""} sur ${nTot}, tous mois confondus depuis janvier.</div>`;
-  for(const [n,l,c] of rows) h+=`<div class="row" style="padding:5px 0"><div class="t"><b style="color:${c};font-weight:600;font-size:13px">${l}</b></div><span class="muted" style="font-size:13px">${B[n][0]} · ${eur0(B[n][1])}</span></div>`;
+  h+=`<div class="muted" style="font-size:12.5px;margin-bottom:6px">Résultat de l'année : ${nDone} dépense${nDone>1?"s":""} notée${nDone>1?"s":""} sur ${nTot}, tous les mois depuis janvier.</div>`;
+  if(nDone) h+=gwVenn(reg,"de l'année");
+  for(const [n,l,c] of rows) if(B[n][0]) h+=`<div class="row" style="padding:5px 0"><div class="t"><b style="color:${c};font-weight:600;font-size:13px">${l}</b></div><span class="muted" style="font-size:13px">${B[n][0]} · ${eur0(B[n][1])}</span></div>`;
+  if(B[0][0]) h+=`<div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(74,222,128,.1);color:#4ADE80;font-size:13px"><b>${eur0(B[0][1])} dépensés</b> cette année sur des lignes à 0 cercle.</div>`;
   if(miss.length) h+=`<div class="muted" style="font-size:12.5px;margin:10px 0 4px">Il reste des lignes sans note. Touche un mois pour les noter :</div><div class="ychips">${miss.map(([m,n])=>`<button class="mchip" data-act="gw-goto" data-mk="${m}">${esc(mShort(m))} · ${n}</button>`).join("")}</div>`;
   return h+`</section>`; }
 /* --- bilan de trésorerie fin de mois --- */
@@ -2384,9 +2402,9 @@ function cagYear(){ const B=(S().prefs||{}).cagChoix||{}, yr=nowMk().slice(0,4),
   for(const [m,c] of Object.entries(B)){ if(!m.startsWith(yr)||!c||t[c.choice]==null) continue; n++; const full=Number(c.tot||c.amt)||0, a=Number(c.amt)||0; t[c.choice]+=a; if(c.choice!=="compte") t.compte+=Math.max(0,full-a); }
   return {t,n,tot:r2(t.compte+t.epargne+t.credit)}; }
 function cagChart(){ const C=cagYear(); const yr=nowMk().slice(0,4);
-  if(!(C.tot>0)) return `<div style="margin-top:14px"><b>Mes cagnottes ${yr}</b><p class="muted" style="font-size:12.5px;margin:4px 0 0">Aucune cagnotte pour l'instant. Elle apparaît ici quand un mois se termine avec de l'argent non dépensé et que tu as choisi quoi en faire.</p></div>`;
+  if(!(C.tot>0)) return `<div style="margin-top:4px"><p class="muted" style="font-size:12.5px;margin:4px 0 0">Aucune cagnotte pour l'instant. Elle apparaît ici quand un mois se termine avec de l'argent non dépensé et que tu as choisi quoi en faire.</p></div>`;
   const cols=[["Laissé sur le compte",C.t.compte,"#38BDF8"],["Épargne / investi",C.t.epargne,"#4ADE80"],["Crédit remboursé",C.t.credit,"#FFB86B"]], mx=Math.max(...cols.map(c=>c[1]),1);
-  return `<div style="margin-top:14px"><b>Mes cagnottes ${yr}</b> <span class="muted" style="font-size:12.5px">Total : ${eur0(C.tot)} de fins de mois positives</span><div style="display:flex;gap:10px;align-items:flex-end;margin-top:10px;height:110px">${cols.map(c=>`<div style="flex:1;text-align:center"><div class="num" style="font-size:12px;margin-bottom:3px;color:${c[2]}"><b>${eur0(c[1])}</b><br><span class="muted" style="font-size:11px">${Math.round(c[1]/C.tot*100)} %</span></div><div style="height:${Math.max(3,c[1]/mx*60)}px;background:${c[2]};border-radius:6px 6px 0 0"></div></div>`).join("")}</div><div style="display:flex;gap:10px;margin-top:4px">${cols.map(c=>`<div class="muted" style="flex:1;text-align:center;font-size:11.5px">${c[0]}</div>`).join("")}</div></div>`; }
+  return `<div style="margin-top:4px"><span class="muted" style="font-size:12.5px">Total : ${eur0(C.tot)} de fins de mois positives</span><div style="display:flex;gap:10px;align-items:flex-end;margin-top:10px;height:110px">${cols.map(c=>`<div style="flex:1;text-align:center"><div class="num" style="font-size:12px;margin-bottom:3px;color:${c[2]}"><b>${eur0(c[1])}</b><br><span class="muted" style="font-size:11px">${Math.round(c[1]/C.tot*100)} %</span></div><div style="height:${Math.max(3,c[1]/mx*60)}px;background:${c[2]};border-radius:6px 6px 0 0"></div></div>`).join("")}</div><div style="display:flex;gap:10px;margin-top:4px">${cols.map(c=>`<div class="muted" style="flex:1;text-align:center;font-size:11.5px">${c[0]}</div>`).join("")}</div></div>`; }
 function bilanTresoHtml(){ const rows=bilanSeries(); const known=rows.filter(r=>r.v!=null); if(!known.length&&!rows.length) return "";
   const mn=m=>{ const t=mLabel(m).split(" ")[0]; return t.charAt(0).toUpperCase()+t.slice(1); }; const now=nowMk();
   const cur=rows.find(r=>r.mk===now), prv=rows.find(r=>r.mk===addM(now,-1)), nxt=rows.find(r=>r.mk===addM(now,1));
@@ -2396,7 +2414,8 @@ function bilanTresoHtml(){ const rows=bilanSeries(); const known=rows.filter(r=>
   if(ed){ const st=((S().prefs||{}).bilanFin||{})[ed], cv=rows.find(r=>r.mk===ed);
     form=`<form id="bilanForm" data-mk="${ed}" class="avbox" style="display:block;margin:10px 0 0"><div style="font-size:13px;margin-bottom:6px"><b>${esc(mn(ed))}</b> : solde de ton compte à la fin du mois, juste avant l'arrivée de la paie</div><div class="toolbar" style="flex-wrap:nowrap"><input class="in num grow" id="bl-amt" inputmode="decimal" placeholder="Ex. −1 200" value="${cv&&cv.v!=null?String(Math.round(cv.v*100)/100).replace(".",","):""}"><button class="btn pri" type="submit">Enregistrer</button><button class="btn" type="button" data-act="bilan-cancel">Annuler</button></div>${st&&!st.auto?`<button class="btn sm" type="button" data-act="bilan-del" data-mk="${ed}" style="margin-top:8px">Effacer ma saisie</button>`:""}</form>`; }
   return `<section class="card"><div class="ch"><h2>Bilan de trésorerie fin de mois</h2><span class="s">avant la prochaine paie</span></div><div class="muted" style="font-size:12.5px;margin:-2px 0 4px">Solde du compte juste avant l'arrivée de la paie. Plus la barre est courte sous la ligne, mieux c'est.</div>${bilanChart(rows)}
-   <div class="muted" style="font-size:11.5px">Barre pleine = réel · barre en pointillés = prévision · <b style="color:#FFB86B">?</b> = mois pas encore renseigné (touche-le pour saisir le solde de ta banque). Les mois avant novembre ne sont pas reconstitués : l'appli les enregistre à partir de maintenant.</div>${form}${cmp}${cagChart()}</section>`; }
+   <div class="muted" style="font-size:11.5px">Barre pleine = réel · barre en pointillés = prévision · <b style="color:#FFB86B">?</b> = mois pas encore renseigné (touche-le pour saisir le solde de ta banque). Les mois avant novembre ne sont pas reconstitués : l'appli les enregistre à partir de maintenant.</div>${form}${cmp}</section>`; }
+function cagBlockHtml(){ return `<section class="card"><div class="ch"><h2>Mes cagnottes ${nowMk().slice(0,4)}</h2><span class="s">fins de mois positives</span></div>${cagChart()}</section>`; }
 /* --- cagnotte --- */
 function cagInfo(){ const pm=addM(nowMk(),-1); if(pm<(S().prefs.budStart||nowMk().slice(0,4)+"-10")) return null; const B=budBilan(pm); if(!B||!(B.recu>0)) return null;
   return {mk:pm,amt:r2(B.recu-B.spent),recu:B.recu,spent:B.spent,ch:(((S().prefs||{}).cagChoix||{})[pm])||null}; }
@@ -2432,6 +2451,7 @@ function vAnalyse(){
     h+=vAnnee();
     h+=anaBlock("a-ou",vAnaOu(mk,start),true);
     h+=anaBlock("a-bilan",bilanTresoHtml(),true);
+    h+=anaBlock("a-cag",cagBlockHtml(),true);
     h+=anaBlock("a-gw",vGWYear(),false);
     h+=anaBlock("a-donut",ouYear(),false);
     h+=anaBlock("a-rev",vAnaRev(),false);
@@ -2895,7 +2915,7 @@ document.addEventListener("click",e=>{
     case "op-wait": { const L0=opsOf(t.dataset.mk), o=L0.find(x=>x.id===t.dataset.id); if(o){ o.wait=true; setMonthOps(t.dataset.mk,L0); saveSettings(); render(); toast("Remis en attente : ton solde est recalculé"); } break; }
     case "prime-net": { const r=(S().payslips||{})[t.dataset.k]; if(r){ if(r.ppv>0&&!(r.prime>0)){ r.prime=r.ppv; r.ppv=0; } else if(r.prime>0&&!(r.ppv>0)){ r.ppv=r.prime; r.prime=0; } saveSettings(); render(); toast(r.ppv>0?"Comptée comme une prime nette":"Comptée comme une prime brute"); } break; }
     case "ana-seg": state.anaSeg=t.dataset.v; render(); window.scrollTo({top:0}); break;
-    case "ana-tog": { state.anaOpen=state.anaOpen||{}; const k=t.dataset.k, cur=state.anaOpen[k]; const def=["m-ou","a-ou","a-bilan"].includes(k); state.anaOpen[k]=cur==null?!def:!cur; render(); break; }
+    case "ana-tog": { state.anaOpen=state.anaOpen||{}; const k=t.dataset.k, cur=state.anaOpen[k]; const def=["m-ou","a-ou","a-bilan","a-cag"].includes(k); state.anaOpen[k]=cur==null?!def:!cur; render(); break; }
     case "leak-tog": state.leakOpen=!state.leakOpen; render(); break;
     case "gw-goto": state.month=t.dataset.mk; state.anaSeg="mois"; state.anaOpen=state.anaOpen||{}; state.anaOpen.gw=true; state.gwList=true; render(); window.scrollTo({top:0}); break;
     case "goto-gw": state.month=t.dataset.mk||nowMk(); state.anaSeg="mois"; state.anaOpen=state.anaOpen||{}; state.anaOpen.gw=true; state.gwList=true; go("analyse"); break;
