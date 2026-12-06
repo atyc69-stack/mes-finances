@@ -427,7 +427,8 @@ function recStatus(mk,budget){
     const amt=recAmount(r,rm);
     const tol=Math.max(2,Math.abs(amt)*0.12);
     const rx=r.match?new RegExp(r.match,"i"):null;
-    const m=ops.find(o=>!used.has(o.id) && (o.recId===r.id || (rx && rx.test(o.label) && Math.sign(o.amt)===Math.sign(amt)))) ||
+    const okAmt=o=>kindOf(r.cat)==='rev'||(Math.abs(o.amt)>=0.4*Math.abs(amt)&&Math.abs(o.amt)<=3*Math.abs(amt));   // même nom mais montant très différent (ex. repas du club à 25 € au lieu de l'abonnement à 114 €) : ce n'est pas le prélèvement
+    const m=ops.find(o=>!used.has(o.id) && (o.recId===r.id || (rx && rx.test(o.label) && Math.sign(o.amt)===Math.sign(amt) && okAmt(o)))) ||
             ops.find(o=>!used.has(o.id) && !o.recId && (!rx||rx.test(o.label)) && o.cat===r.cat && (o.sub||"")===(r.sub||"") && Math.abs(o.amt-amt)<=tol);
     // paie : si le salaire du mois est arrivé (paye saisie ou bulletin déposé), la rentrée prévue est réglée, quel que soit le montant
     const mm=m||((kindOf(r.cat)==="rev"&&r.sub==="Salaire"&&(r.day||1)>=25)?ops.find(o=>!used.has(o.id)&&o.amt>0&&o.cat==="rev"&&o.sub==="Salaire"&&(o.paieOf||o.todoPaie||Number(o.d.slice(8))>=25)):null);
@@ -472,6 +473,11 @@ function groupTotals(mk){
 }
 // Plafonds par groupe : clé "ess:ali" = la partie Essentiel de la catégorie Alimentation (charges fixes comprises)
 // ---- plafonds : clé "ess:ali" (catégorie dans un groupe) ou "ess:ali/Supermarché" (sous-catégorie)
+function linkCompl(s){ // les compléments alimentaires comptent dans le budget « Courses alimentaires » (sup/Alimentation), sans perdre leur nom dans l'analyse
+  try{ const ali=(s.cats||[]).find(c=>c.id==="ali"), sup=(s.cats||[]).find(c=>c.id==="sup"); if(!ali||!sup||!(sup.subs||[]).includes("Alimentation")) return;
+    const L=s.plafLink=s.plafLink||{}; let ch=false;
+    for(const sb of (ali.subs||[])) if(/compl[eé]ment/i.test(sb)&&!L["ali/"+sb]){ L["ali/"+sb]="sup/Alimentation"; ch=true; }
+    if(ch) Store.saveSettings(); }catch(e){} }
 function plafKeyOf(cat,sub){ const lk=(S().plafLink||{})[cat+"/"+(sub||"")]; if(lk){ const i=lk.indexOf("/"); cat=lk.slice(0,i); sub=lk.slice(i+1); } const g=groupOf(cat,sub||""); if(g==="imp") return "ess:imp"; if(g!=="ess"&&g!=="non") return null; const P=S().plafonds||{}; const k2=g+":"+cat+"/"+(sub||""); return (k2 in P)?k2:g+":"+cat; }
 function plafVal(raw,mk,wp){
   if(raw==null) return null; if(typeof raw==="number") return raw;
@@ -3505,6 +3511,7 @@ function migrate(){
     s.prefs.v17=true; Store.saveSettings();
   }
   healOrphans(s);
+  linkCompl(s);
   { const t=s.prefs.targets; if(t&&t.ess===70&&t.non===10&&t.det===20&&!t.epa){ s.prefs.targets={ess:50,non:30,det:20,epa:0}; Store.saveSettings(); } }
 }
 Store.init(()=>{ state.ready=true; migrate(); render(); });
