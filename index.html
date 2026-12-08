@@ -491,16 +491,18 @@ function plafVal(raw,mk,wp){
 function keyLabel(k){ const [g,rest]=k.split(":"); const [c,sb]=rest.split("/"); if(sb) return (sb==="Supermarché"||(c==="sup"&&sb==="Alimentation"))?"Courses alimentaires":sb;
   const cat=catById(c); if(!cat) return c; const mine=cat.subs.filter(x=>groupOf(c,x)===g&&!((S().plafonds||{})[g+":"+c+"/"+x]!=null)); if(mine.length&&mine.length<cat.subs.length) return cat.name+" · "+mine.join(", "); return cat.name; }
 // ---- planning de Stella → repas à la maison → plafond alimentation
-const STELLA_MEALS={mfr:[0,0,0,0,1,2,2],stage:[1,1,1,1,1,2,2],moi:[2,2,2,2,2,2,2],mere:[0,0,0,0,0,0,0]};
+const STELLA_MEALS={mfr:[[0,0],[0,0],[0,0],[0,0],[0,1],[1,1],[1,1]],stage:[[0,1],[0,1],[0,1],[0,1],[0,1],[1,1],[1,1]],moi:[[1,1],[1,1],[1,1],[1,1],[1,1],[1,1],[1,1]],mere:[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]]};
 function mondayOf(d){ const x=new Date(d+"T12:00:00"); const w=(x.getDay()+6)%7; x.setDate(x.getDate()-w); return x.getFullYear()+"-"+pad(x.getMonth()+1)+"-"+pad(x.getDate()); }
-function stellaMealsOn(d){
-  const st=S().prefs.stella||{}; if(st.days&&st.days[d]!=null) return Number(st.days[d]);
-  const w=(st.weeks||{})[mondayOf(d)]||st.def||"mfr"; const x=new Date(d+"T12:00:00"); return (STELLA_MEALS[w]||STELLA_MEALS.mfr)[(x.getDay()+6)%7];
-}
+function absent(who,d,slot){ const k=d+(slot?"b":"a"); return (S().prefs.absences||[]).some(a=>a.who===who&&a.from+(a.fs?"b":"a")<=k&&k<=a.to+(a.ts?"b":"a")); }
+function stellaBase(d){ const st=S().prefs.stella||{}; const w=(st.weeks||{})[mondayOf(d)]||st.def||"mfr"; const x=new Date(d+"T12:00:00"); return (STELLA_MEALS[w]||STELLA_MEALS.mfr)[(x.getDay()+6)%7]; }
+function stellaRaw(d){ const st=S().prefs.stella||{}; if(st.meals&&st.meals[d]) return [st.meals[d].m?1:0,st.meals[d].s?1:0]; if(st.days&&st.days[d]!=null){ const n=Number(st.days[d]); return n>=2?[1,1]:n===1?[0,1]:[0,0]; } return stellaBase(d); }
+function stellaSlot(d,slot){ return absent("stella",d,slot)?0:stellaRaw(d)[slot]; }
+function moiSlot(d,slot){ return absent("moi",d,slot)?0:1; }
+function stellaMealsOn(d){ return stellaSlot(d,0)+stellaSlot(d,1); }
 function alimAuto(mk){
-  const p=S().prefs, n=lastDay(mk); let st=0; for(let i=1;i<=n;i++) st+=stellaMealsOn(mk+"-"+pad(i));
-  const moi=2*n, portions=moi+st, prix=Number(p.portion||5.5), titres=Number(p.titres!=null?p.titres:120);
-  return {moi,stella:st,portions,prix,titres,plafond:Math.max(0,Math.round(portions*prix-titres))};
+  const p=S().prefs, n=lastDay(mk); let st=0, moi=0, away=0; for(let i=1;i<=n;i++){ const d=mk+"-"+pad(i); st+=stellaMealsOn(d); const m=moiSlot(d,0)+moiSlot(d,1); moi+=m; away+=2-m; }
+  const portions=moi+st, prix=Number(p.portion||5.5), titres=Number(p.titres!=null?p.titres:120);
+  return {moi,away,stella:st,portions,prix,titres,plafond:Math.max(0,Math.round(portions*prix-titres))};
 }
 function planGroups(mk,wp){
   const P=S().plafonds||{}; const out={ess:{},non:{}};
@@ -1648,7 +1650,6 @@ function vBudgetMonth(mk){
      ${tilesHtml(mk,g,X)}
      ${X.zero.length?`<p class="muted" style="font-size:12px;margin:8px 0 0">À 0 € ce mois-ci : ${esc(X.zero.map(x=>keyLabel(x.key)).join(", "))}</p>`:""}
      <details class="more"><summary>Ajouter ou modifier un plafond</summary><div class="toolbar" style="margin-top:8px"><select class="in" id="np-${g}" style="width:auto;min-width:180px">${cats().filter(c=>c.kind==="dep"&&c.subs.some(sb=>groupOf(c.id,sb)===g)).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select><input class="in num" id="npa-${g}" inputmode="decimal" placeholder="Montant" style="width:120px"><button class="btn sm" data-act="add-plaf" data-g="${g}">Valider</button></div></details></section>`; }
-  if(state.showPlanning) h+=vPlanning(mk);
   // dettes
   const D=G.det, ds=D.ds; const rows=[]; for(const c of (S().credits||[])) for(const x of crPaysIn(c,mk)) rows.push({c,x}); rows.sort((a,b)=>a.x.d.localeCompare(b.x.d));
   const today=todayISO();
@@ -1688,7 +1689,7 @@ function tilesHtml(mk,g,X){
     h+=`<button class="tile ${isOpen?"on":""}" data-act="bud-open" data-key="${esc(key)}" aria-expanded="${isOpen}" aria-label="${esc(keyLabel(key))}, ${eur0(x.spent)} dépensés"><div class="n">${esc(keyLabel(key))}</div><div class="v num">${eur0(x.spent)}</div><div class="p">${txt}</div><div class="tring" style="background:conic-gradient(${st.col} ${st.pct}%,#1d2a4f 0)"><i></i><span style="color:${ccol}">${ctr}</span></div></button>`; }
   h+='</div>';
   if(open){ const x=open, key=x.key, lim=x.plaf, raw=P[key], A=x.auto?alimAuto(mk):null;
-    const edit=raw&&raw.autoTax?`<span class="muted" style="font-size:11.5px">auto · bulletin</span> <b class="num" style="font-weight:500">${eur0(lim)}</b>`:x.auto?`<button class="btn sm" data-act="planning" style="height:26px;padding:0 9px;font-size:11.5px">auto · planning</button> <b class="num" style="font-weight:500">${eur0(lim)}</b> <button class="btn sm" data-act="plaf-manual" data-key="${esc(key)}" style="height:26px;padding:0 9px;font-size:11.5px">Modifier à la main</button>`:`plafond <input data-plafond="${esc(key)}" inputmode="decimal" value="${lim==null?"":String(Math.round(lim*100)/100).replace(".",",")}" placeholder="—" aria-label="Plafond ${esc(keyLabel(key))}"> €${key==="ess:sup/Alimentation"||key==="ess:ali/Supermarché"?` <button class="btn sm" data-act="plaf-auto" data-key="${esc(key)}" style="height:26px;padding:0 9px;font-size:11.5px">↺ auto · planning</button>`:""}`;
+    const edit=raw&&raw.autoTax?`<span class="muted" style="font-size:11.5px">auto · bulletin</span> <b class="num" style="font-weight:500">${eur0(lim)}</b>`:x.auto?`<button class="btn sm" data-act="planning" style="height:26px;padding:0 9px;font-size:11.5px">auto · calendrier des repas</button> <b class="num" style="font-weight:500">${eur0(lim)}</b> <button class="btn sm" data-act="plaf-manual" data-key="${esc(key)}" style="height:26px;padding:0 9px;font-size:11.5px">Modifier à la main</button>`:`plafond <input data-plafond="${esc(key)}" inputmode="decimal" value="${lim==null?"":String(Math.round(lim*100)/100).replace(".",",")}" placeholder="—" aria-label="Plafond ${esc(keyLabel(key))}"> €${key==="ess:sup/Alimentation"||key==="ess:ali/Supermarché"?` <button class="btn sm" data-act="plaf-auto" data-key="${esc(key)}" style="height:26px;padding:0 9px;font-size:11.5px">↺ auto · planning</button>`:""}`;
     h+=`<div class="tdetail"><div class="gauge sub" style="border:0;padding:0 0 6px"><div class="h"><b>${esc(keyLabel(key))}</b><span class="lim">${edit}</span></div>
       <div class="f"><span class="num">${eur(x.spent)} dépensés${x.fixTodo?` · <span style="color:var(--amber)">${eur0(x.fixTodo)} prévus</span>`:""}</span><span style="text-align:right">${lim==null?"pas de plafond":lim-x.spent>=0?"reste "+eur0(lim-x.spent):"dépassé de "+eur0(x.spent-lim)}${(lim!=null&&x.fixTodo&&lim-x.spent>=0)?`<br><b style="font-weight:600;color:${lim-x.spent-x.fixTodo>=0?"var(--mint)":"var(--coral)"}">${lim-x.spent-x.fixTodo>=0?"reste "+eur0(lim-x.spent-x.fixTodo)+" après les prévus":"dépassera de "+eur0(x.spent+x.fixTodo-lim)+" avec les prévus"}</b>`:""}</span></div>
       ${A?`<div class="muted" style="font-size:11.5px;margin-top:3px">${A.portions} portions (toi ${A.moi}, Stella ${A.stella}) × ${String(A.prix).replace(".",",")} € − ${A.titres} € de titres-restaurant</div>`:""}</div>${grpCatOps(mk,g,x)}</div>`; }
@@ -2688,6 +2689,31 @@ function vAccounts(){
 }
 
 /* ---------- RÉGLAGES ---------- */
+/* ---------- CALENDRIER DES REPAS ---------- */
+const ST_LAB2={mfr:"Internat (MFR)",stage:"Stage (dîners chez moi)",moi:"Chez moi",mere:"Absente toute la semaine"};
+function vMealCal(){
+  const mk=state.mealMk||nowMk(), st=S().prefs.stella||{weeks:{}}, A=alimAuto(mk), open=!!state.mealOpen, abs=(S().prefs.absences||[]).slice().sort((a,b)=>a.from.localeCompare(b.from));
+  const lab=(d,sl,end)=>esc(dFr(d))+" "+(end?(sl?"soir":"midi"):(sl?"dès le soir":"dès le midi"));
+  const cnt=a=>{ let n=0; for(let d=new Date(a.from+"T12:00:00");;d.setDate(d.getDate()+1)){ const k=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); for(const sl of [0,1]){ const key=k+(sl?"b":"a"); if(key>=a.from+(a.fs?"b":"a")&&key<=a.to+(a.ts?"b":"a")) n++; } if(k>=a.to||n>400) break; } return n; };
+  let h=`<section class="card" id="mealCal"><div class="ch" data-act="meal-tog" style="cursor:pointer"><h2>${open?"▾":"▸"} Calendrier des repas</h2><span class="s">sert au plafond Courses alimentaires</span></div>`;
+  if(!open) return h+`</section>`;
+  h+=`<p class="muted" style="font-size:12.5px;margin:0 0 8px">Par défaut : 2 repas par jour pour toi. Pour Stella, selon le type de semaine : <b>Internat (MFR)</b> = rien du lundi au jeudi, le vendredi soir, puis samedi et dimanche midi et soir ; <b>Stage</b> = les soirs, plus le week-end complet ; <b>Chez moi</b> = tous ses repas. Un repas absent est retiré du plafond.</p>
+   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b style="font-size:14px">Absences</b><button class="btn sm" data-act="abs-new">${state.absNew?"Annuler":"+ Ajouter une absence"}</button></div>`;
+  if(state.absNew) h+=`<form class="form" id="absForm" style="margin:8px 0;border:1px solid #38BDF8;border-radius:12px;padding:10px"><div class="fld"><label for="abs-who">Qui</label><select class="in" id="abs-who"><option value="moi">Moi (déplacement)</option><option value="stella">Stella</option></select></div>
+    <div class="fld"><label for="abs-from">Du</label><input class="in" type="date" id="abs-from"><select class="in" id="abs-fs" style="margin-top:6px"><option value="0">Dès le midi (parti le matin)</option><option value="1">Dès le soir (parti l'après-midi)</option></select></div>
+    <div class="fld"><label for="abs-to">Au</label><input class="in" type="date" id="abs-to"><select class="in" id="abs-ts" style="margin-top:6px"><option value="0">Jusqu'au midi inclus</option><option value="1" selected>Jusqu'au soir inclus</option></select></div>
+    <button class="btn pri" type="submit">Enregistrer</button></form>`;
+  h+=abs.length?abs.map(a=>`<div class="row" style="padding:9px 0"><div class="t" style="white-space:normal"><b style="white-space:normal;font-size:14px">${a.who==="moi"?"Moi · déplacement":"Stella absente"}</b><small style="white-space:normal">du ${lab(a.from,a.fs,false)} au ${lab(a.to,a.ts,true)} · ${cnt(a)} repas retirés du plafond${a.who==="moi"?" (notes de frais si déplacement pro)":""}</small></div><button class="ibtn" data-act="abs-del" data-id="${a.id}" aria-label="Supprimer">${ICON.trash||"🗑"}</button></div>`).join(""):`<p class="muted" style="font-size:13px;margin:6px 0">Aucune absence prévue.</p>`;
+  const first=mondayOf(mk+"-01"); const weeks=[]; for(let d=new Date(first+"T12:00:00");;d.setDate(d.getDate()+7)){ const k=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); if(k>mk+"-"+pad(lastDay(mk))) break; weeks.push(k); }
+  const DN=["L","M","M","J","V","S","D"];
+  h+=`<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:10px;border-top:1px solid var(--line)"><b style="font-size:14px">Stella · ${esc(mLabel(mk).toLowerCase())}</b><span><button class="btn sm" data-act="meal-mk" data-n="-1">‹</button> <button class="btn sm" data-act="meal-mk" data-n="1">›</button></span></div>
+   <p class="muted" style="font-size:12.5px;margin:6px 0 4px">${A.portions} portions (toi ${A.moi}, Stella ${A.stella}) × ${String(A.prix).replace(".",",")} € − ${A.titres} € de titres = plafond <b>${eur0(A.plafond)}</b>. Touche « midi » ou « soir » pour corriger un repas. Un contour orange = jour modifié.</p>`;
+  for(const w of weeks){ const ws=(st.weeks||{})[w]||st.def||"mfr";
+    h+=`<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="toolbar" style="justify-content:space-between"><b style="font-size:13px">Semaine du ${esc(dFr(w).slice(0,5))}</b><select class="in" data-stweek="${w}" style="width:auto;height:32px;font-size:12.5px">${Object.entries(ST_LAB2).map(([k,l])=>`<option value="${k}" ${k===ws?"selected":""}>${l}</option>`).join("")}</select></div>
+     <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:6px">${[0,1,2,3,4,5,6].map(i=>{ const d=new Date(w+"T12:00:00"); d.setDate(d.getDate()+i); const k=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); const out=k.slice(0,7)!==mk; const b=stellaBase(k), raw=stellaRaw(k), ov=raw[0]!==b[0]||raw[1]!==b[1];
+       return `<div style="text-align:center;font-size:11px;color:var(--muted);opacity:${out?.4:1}">${DN[i]} ${Number(k.slice(8))}<div style="display:flex;flex-direction:column;gap:3px;margin-top:3px;${ov?"border:1px solid var(--amber);border-radius:8px;padding:2px":""}">${[0,1].map(sl=>{ const ab=absent("stella",k,sl), on=!ab&&raw[sl]; return `<button class="btn sm" data-act="st-meal" data-d="${k}" data-s="${sl}" style="height:26px;padding:0;font-size:11px;${on?"background:#14532D;color:#4ADE80;border-color:#14532D":ab?"opacity:.4;text-decoration:line-through":"color:var(--muted)"}">${sl?"soir":"midi"}</button>`; }).join("")}</div></div>`; }).join("")}</div></div>`; }
+  return h+`</section>`;
+}
 function vSettings(){
   const p=S().prefs;
   let h=banner();
@@ -2701,6 +2727,7 @@ function vSettings(){
    <div class="fld"><label for="p-cr">Commission : net / brut (%)</label><input class="in num" id="p-cr" inputmode="decimal" value="${Math.round(Number(p.commRatio||0.75)*100)}"></div>
    ${(()=>{ const tg=Object.assign({ess:50,non:30,det:20,epa:0},p.targets||{}); return [["ess","Essentiel"],["non","Non essentiel"],["det","Épargne, investissement et dette"]].map(([k,l])=>`<div class="fld"><label for="p-t-${k}">Cible idéale ${l} (%)</label><input class="in num" id="p-t-${k}" inputmode="decimal" value="${tg[k]}"></div>`).join("")+`<div class="fld"><label for="p-step">Pas de progression par mois (points)</label><input class="in num" id="p-step" inputmode="decimal" value="${p.tgStep!=null?p.tgStep:5}"></div>`; })()}
    <button class="btn pri" type="submit">Enregistrer</button></form></section>`;
+  h+=vMealCal();
   h+=vCatManager();
   h+=`<section class="card"><div class="ch"><h2>Importer des relevés</h2><span class="s">CSV Crédit Mutuel (compte ou carte), CSV ou PDF Trade Republic</span></div>
    <p class="muted" style="margin:0 0 10px;font-size:13px">Les opérations déjà présentes sont ignorées. Elles sont rangées automatiquement ; tu pourras corriger la catégorie ensuite.</p>
@@ -3060,7 +3087,12 @@ document.addEventListener("click",e=>{
     case "ana-cat": { const c=t.dataset.c; const lst=(state.anaCats&&state.anaCats.length)?state.anaCats:(state.anaAuto||[]); const nx=lst.includes(c)?lst.filter(v=>v!==c):[...lst,c]; state.anaCats=nx.length?nx:null; render(); break; }
     case "ana-mode": state.anaMode=t.dataset.m; render(); break;
     case "comm-yr": state.commYr=t.dataset.y; render(); break;
-    case "planning": state.showPlanning=!state.showPlanning; render(); break;
+    case "planning": state.mealOpen=true; go("settings"); setTimeout(()=>{ const e=document.getElementById("mealCal"); if(e) e.scrollIntoView(); },50); break;
+    case "meal-mk": state.mealMk=addM(state.mealMk||nowMk(),Number(t.dataset.n)); render(); break;
+    case "meal-tog": state.mealOpen=!state.mealOpen; render(); break;
+    case "abs-new": state.absNew=!state.absNew; render(); break;
+    case "abs-del": { const P=S().prefs; P.absences=(P.absences||[]).filter(x=>x.id!==t.dataset.id); saveSettings(); render(); toast("Absence supprimée"); break; }
+    case "st-meal": { const st=S().prefs.stella=S().prefs.stella||{weeks:{},days:{}}; st.meals=st.meals||{}; const d=t.dataset.d, sl=Number(t.dataset.s); const cur=stellaRaw(d).slice(); cur[sl]=cur[sl]?0:1; if(st.days) delete st.days[d]; const b=stellaBase(d); if(cur[0]===b[0]&&cur[1]===b[1]) delete st.meals[d]; else st.meals[d]={m:cur[0],s:cur[1]}; saveSettings(); render(); break; }
     case "plaf-manual": { const k=t.dataset.key, P=S().plafonds=S().plafonds||{}, A=alimAuto(state.month); P[k]=Math.round((A&&A.plafond!=null?A.plafond:0)); saveSettings(); render(); break; }
     case "plaf-auto": { const P=S().plafonds=S().plafonds||{}; P[t.dataset.key]={auto:true}; saveSettings(); render(); break; }
     case "comm-sure": { const c=(S().commissions||[]).find(x=>x.id===t.dataset.id); if(c){ c.sure=!c.sure; c.pct=0; saveSettings(); render(); } break; }
@@ -3276,6 +3308,7 @@ document.addEventListener("submit",e=>{
     if(ex){ for(const k of ["brut","net"]) delete ex[k]; Object.assign(ex,rec); state.editPrime=null; } else L.push({id:uid(),...rec});
     saveSettings(); render(); toast(ex?"Prime modifiée":"Prime ajoutée sur la paie de "+mLabel(pm).split(" ")[0].toLowerCase()); return; }
   if(f.id==="commForm"){ const v=parseAmt($("#cm-brut").value); const pm=$("#cm-paie").value; if(!(v>0)||!pm){ toast("Indique le montant et la paie"); return; } const lab=$("#cm-label").value.trim()||"Commission", sure=$("#cm-sure").value==="1", pc=Math.round(parseAmt($("#cm-pct").value)||0), pct=(!sure&&pc>0&&pc<100)?pc:0; const ex=state.editComm?(S().commissions||[]).find(x=>x.id===state.editComm):null; const isNet=$("#cm-kind")&&$("#cm-kind").value==="net"; if(ex){ ex.label=lab; if(isNet){ ex.net=v; delete ex.brut; } else { ex.brut=v; delete ex.net; } ex.paie=pm; ex.sure=sure; ex.pct=pct; state.editComm=null; } else (S().commissions=S().commissions||[]).push(isNet?{id:uid(),label:lab,net:v,paie:pm,sure,pct,recu:false}:{id:uid(),label:lab,brut:v,paie:pm,sure,pct,recu:false}); saveSettings(); render(); toast(ex?"Commission modifiée":"Commission ajoutée"); return; }
+  if(f.id==="absForm"){ const who=$("#abs-who").value, from=$("#abs-from").value, to=$("#abs-to").value, fs=Number($("#abs-fs").value), ts=Number($("#abs-ts").value); if(!from||!to){ toast("Indique les deux dates"); return; } if(to+(ts?"b":"a")<from+(fs?"b":"a")){ toast("La fin est avant le début"); return; } const P=S().prefs; (P.absences=P.absences||[]).push({id:uid(),who,from,fs,to,ts}); state.absNew=false; saveSettings(); render(); toast("Absence ajoutée"); return; }
   if(f.id==="prefForm"){ const P=S().prefs; P.netFixeManual=parseAmt($("#p-net").value)||0; P.decouvert=parseAmt($("#p-dec").value)||0; P.matelas=parseAmt($("#p-mat").value)||0; P.portion=parseAmt($("#p-por").value)||5.5; P.titres=parseAmt($("#p-tr").value)||0; P.hoursMonth=parseAmt($("#p-hm").value)||151.67; P.commRatio=(parseAmt($("#p-cr").value)||70)/100; S().prefs.targets={ess:parseAmt($("#p-t-ess").value)||0,non:parseAmt($("#p-t-non").value)||0,det:parseAmt($("#p-t-det").value)||0,epa:0}; S().prefs.tgStep=parseAmt($("#p-step").value)||5; saveSettings(); render(); toast("Repères enregistrés"); }
 });
 
