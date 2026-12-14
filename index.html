@@ -1587,6 +1587,12 @@ function budBilan(mk){
   const repris=Math.max(0,r2(budgetOps(mk).filter(o=>kindOf(o.cat)==="epa").reduce((a,o)=>a+o.amt,0))), recu=salaire-tax+repris;
   return {G,salaire,tax,repris,recu,est:!salOps.length,spent,todo,diff:recu-spent-todo};
 }
+function budMarges(mk){
+  const BB=budBilan(mk), G=BB.G, recu=BB.recu, lst=[...G.ess.list,...G.non.list];
+  const prudCat=lst.reduce((a,x)=>a+Math.max(x.plaf||0,x.spent+x.fixTodo),0);
+  const prud=prudCat+Math.max(G.det.plaf||0,G.det.spent+G.det.todo)+Math.max(G.epa.plaf||0,G.epa.spent||0);
+  return {BB,G,recu,plaf:G.totalNet,prud,depass:Math.max(0,prud-G.totalNet),spent:BB.spent,todo:BB.todo,mP:recu-prud,mR:recu-BB.spent-BB.todo};
+}
 function recvCardHtml(){
   const rec=[]; for(const m of allMonths()) for(const o of opsOf(m)){ if(o.pro&&o.pro.status==="attente") rec.push({o,m,k:"ndf"}); else if(o.av&&o.av.status==="attente") rec.push({o,m,k:"av"}); else if(o.health==="avance") rec.push({o,m,k:"san"}); }
   if(!rec.length) return "";
@@ -2304,21 +2310,20 @@ function vBilan(mk){
   const plafTot=G.totalNet, plafDep=G.ess.plaf+G.non.plaf+G.det.plaf, spent=BB.spent;
   const unused=items.filter(x=>x.plaf>0).reduce((a,x)=>a+Math.max(0,x.plaf-x.spent),0)+Math.max(0,G.det.plaf-G.det.spent);
   const used=plafDep>0?spent/plafDep*100:0, ecart=recu-plafTot, resu=recu-spent;
-  const gp=grpPcts(mk);
+  const gp=grpPcts(mk), MM=budMarges(mk);
   const ops=budgetOps(mk).filter(o=>kindOf(o.cat)==="epa"), mise=r2(-ops.filter(o=>o.amt<0).reduce((a,o)=>a+o.amt,0)), rep=r2(ops.filter(o=>o.amt>0).reduce((a,o)=>a+o.amt,0));
   const av=r2(recvItems().filter(x=>x.act==="health-ok").reduce((a,x)=>a+x.amt,0));
-  const cur=mk===nowMk();
-  const sentence=recu>0?`Tu as reçu <b>${eur0(recu)}</b>, dépensé <b>${eur0(spent)}</b>${cur?" à date":""}. Tes plafonds étaient <b style="color:${ecart<0?"var(--coral)":"var(--mint)"}">${Math.round(Math.abs(ecart)/recu*100)} % ${ecart<0?"au-dessus":"en dessous"}</b> de tes entrées. <b>${over.length} dépassé${over.length>1?"s":""}</b>, <b>${ok.length} respecté${ok.length>1?"s":""}</b>.`:"Pas encore de revenu enregistré pour ce mois.";
+  const cur=mk===nowMk(), MM0=budMarges(mk);
+  const sentence=recu>0?`Tu as reçu <b>${eur0(recu)}</b>, dépensé <b>${eur0(spent)}</b>${cur?" à date":""}. Marge avec tes plafonds : <b style="color:${MM0.mP<0?"var(--coral)":"var(--mint)"}">${sgn(MM0.mP,eur0)}</b>, marge réelle : <b style="color:${MM0.mR<0?"var(--coral)":"var(--mint)"}">${sgn(MM0.mR,eur0)}</b>. <b>${over.length} dépassé${over.length>1?"s":""}</b>, <b>${ok.length} respecté${ok.length>1?"s":""}</b>.`:"Pas encore de revenu enregistré pour ce mois.";
   let h=`<section class="card"><button type="button" data-act="bilan-tog" style="width:100%;display:flex;justify-content:space-between;align-items:center;background:none;border:0;color:inherit;padding:0;cursor:pointer;text-align:left"><b style="font-size:16px">Bilan de ${esc(mLabel(mk).toLowerCase())}${cur?" (en cours)":""}</b><span class="muted" style="font-size:12.5px">${open?"▴ replier":"▾ déplier"}</span></button><div class="muted" style="font-size:13px;margin-top:6px">${sentence}</div>`;
   if(!open||!(recu>0)) return h+"</section>";
   const tile=(l,v,s,c)=>`<div style="flex:1;min-width:0;border:1px solid var(--line);border-radius:12px;padding:8px 10px"><div class="muted" style="font-size:12px">${l}</div><div class="num" style="font-size:17px;font-weight:700;${c?"color:"+c:""}">${v}</div>${s?`<div class="muted" style="font-size:11px">${s}</div>`:""}</div>`;
   const line=(l,v,c)=>`<div class="row" style="padding:8px 0"><div class="t"><b style="font-weight:400">${l}</b></div><span class="a" style="${c?"color:"+c:""}">${v}</span></div>`;
   const sub=(l,v,c)=>`<div style="display:flex;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-top:6px;font-size:13px"><span>${l}</span><b style="color:${c};white-space:nowrap">${v}</b></div>`;
   h+=`<div style="display:flex;gap:8px;margin-top:10px">${tile("Reçu",eur0(recu),"","#38BDF8")}${tile("Plafonds fixés",eur0(plafTot),Math.round(plafTot/recu*100)+" % de ce que tu reçois")}${tile("Dépensé",eur0(spent),"")}</div>
-  ${line("Plafonds vs entrées",ecart<0?`plafonds trop hauts de ${eur0(-ecart)} (${Math.round(-ecart/recu*100)} %)`:`marge de ${eur0(ecart)} (${Math.round(ecart/recu*100)} %)`,ecart<0?"var(--coral)":"var(--mint)")}
+  <div style="display:flex;gap:8px;margin-top:8px">${tile("Marge prévue avec mes plafonds",sgn(MM.mP,eur0),"reçu − plafonds − dépassements",MM.mP<0?"var(--coral)":"#38BDF8")}${tile("Marge réelle à date",sgn(MM.mR,eur0),"reçu − payé − prélèvements prévus",MM.mR<0?"var(--coral)":"#4ADE80")}</div>
   ${line("Plafonds utilisés",`<b>${Math.round(used)} %</b> <span class="muted" style="font-size:12px">· ${eur0(unused)} non dépensés</span>`)}
-  <div style="height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden"><div style="height:100%;width:${Math.min(100,used)}%;background:${used>100?"var(--coral)":"#38BDF8"}"></div></div>
-  ${line("Résultat du mois (reçu − dépensé)",sgn(resu,eur0),resu<0?"var(--coral)":"var(--mint)")}`;
+  <div style="height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden"><div style="height:100%;width:${Math.min(100,used)}%;background:${used>100?"var(--coral)":"#38BDF8"}"></div></div>`;
   h+=`<div style="margin-top:10px"><b>Dépassés</b></div>`+(over.length?over.map(x=>sub(esc(x.label)+(x.plaf>0?` · plafond ${eur0(x.plaf)}`:" · sans plafond"),`+ ${eur0(x.d)}`,"var(--coral)")).join(""):`<div class="muted" style="font-size:13px;margin-top:4px">Aucun dépassement.</div>`);
   h+=`<div style="margin-top:10px"><b>Respectés</b></div>`+(ok.length?ok.map(x=>sub(esc(x.label)+` · plafond ${eur0(x.plaf)}`,`reste ${eur0(x.d)}`,"var(--mint)")).join(""):`<div class="muted" style="font-size:13px;margin-top:4px">Aucun.</div>`);
   if(gp){ const bad=(k,p,t)=>k==="sid"?p<t:p>t; h+=`<div style="margin-top:10px"><b>Par groupe</b> <span class="muted" style="font-size:12px">(cible ${tg.ess} / ${tg.non} / ${tg.det})</span></div>`+[["Essentiel","ess",gp.ess,tg.ess],["Non essentiel","non",gp.non,tg.non],["Dettes et épargne","sid",gp.sid,tg.det]].map(([l,k,p,t])=>sub(l,`${Math.round(p)} % <span class="muted" style="font-weight:400">cible ${t} %</span>`,bad(k,p,t)?"var(--coral)":"var(--mint)")).join(""); }
@@ -2333,6 +2338,28 @@ function anMonth(mk){
   const non=list.filter(x=>x.spent>x.plaf+0.5).map(x=>({...x,d:r2(x.spent-x.plaf)})).sort((a,b)=>b.d-a.d);
   const plaf=G.ess.plaf+G.non.plaf+G.det.plaf, spent=BB.spent, e=r2(spent-plaf), recu=BB.recu;
   return {mk,has:(spent>0||recu>0),plaf,spent,recu,e,pct:plaf>0?e/plaf*100:0,ok:e<=0.5,tenus,non,n:list.length,resu:r2(recu-spent)};
+}
+function vMoisBloc(){
+  const now=nowMk(), yr=now.slice(0,4), bs=S().prefs.budStart||(yr+"-10"), rows=[];
+  for(let m=bs; m<=now; m=addM(m,1)){ const x=budMarges(m); if(x.plaf>0||x.spent>0) rows.push({mk:m,cur:m===now,...x}); }
+  if(!rows.length) return "";
+  const nx=addM(now,1), mn=m=>mLabel(m).split(" ")[0], W=940, H=250, base=200, top=50;
+  const mx=Math.max(1,...rows.map(r=>Math.max(r.recu,r.prud,r.spent))), hh=v=>Math.max(0,v/mx*(base-top)), cols=rows.length+1, cw=(W-60)/cols;
+  const k=v=>Math.round(v).toLocaleString("fr-FR").replace(/\u202f|\u00a0/g," ");
+  let svg=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="margin-top:8px"><line x1="30" y1="${base}" x2="${W-10}" y2="${base}" stroke="#475569"/>`;
+  rows.forEach((r,i)=>{ const cx=30+cw*i+cw/2-69, op=r.cur?1:.85, a=hh(r.recu), b=hh(r.plaf), d=hh(r.depass), c=hh(r.spent);
+    svg+=`<rect x="${cx}" y="${base-a}" width="40" height="${a}" fill="#38BDF8" opacity="${op}"/><rect x="${cx+46}" y="${base-b}" width="40" height="${b}" fill="#94A3B8" opacity="${op}"/>${d>0.5?`<rect x="${cx+46}" y="${base-b-d}" width="40" height="${d}" fill="#FB7185"/>`:""}<rect x="${cx+92}" y="${base-c}" width="40" height="${c}" fill="#4ADE80" opacity="${op}"/>
+    <text x="${cx}" y="${base-a-6}" fill="#38BDF8" font-size="17">${k(r.recu)}</text><text x="${cx+46}" y="${base-b-d-6}" fill="#94A3B8" font-size="17">${k(r.plaf)}</text><text x="${cx+92}" y="${base-c-6}" fill="#4ADE80" font-size="17">${k(r.spent)}</text>
+    <text x="${cx+66}" y="${base+24}" fill="#E5E9F5" font-size="22" text-anchor="middle">${esc(mShort(r.mk))}${r.cur?" ●":""}</text>`; });
+  { const cx=30+cw*rows.length+cw/2-69; svg+=`<rect x="${cx}" y="${top+10}" width="40" height="${base-top-10}" fill="none" stroke="#38BDF8" stroke-dasharray="4 3"/><rect x="${cx+46}" y="${top+25}" width="40" height="${base-top-25}" fill="none" stroke="#94A3B8" stroke-dasharray="4 3"/><text x="${cx+66}" y="${base+24}" fill="#E5E9F5" font-size="22" text-anchor="middle">${esc(mShort(nx))} (prévu)</text>`; }
+  svg+="</svg>";
+  const tr=rows.map(r=>`<div style="border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center"><button type="button" data-act="mois-bilan" data-mk="${r.mk}" style="background:none;border:0;color:inherit;padding:0;cursor:pointer;text-align:left;font-size:14px;font-weight:700">${esc(mLabel(r.mk))}${r.cur?" (en cours)":""} ›</button></div>
+    <div class="muted num" style="font-size:12.5px;margin-top:4px">Reçu <b style="color:#38BDF8;font-weight:600">${eur0(r.recu)}</b> · Plafonds <b style="color:var(--ink);font-weight:600">${eur0(r.plaf)}</b> · Dépassé <b style="color:${r.depass>0.5?"var(--coral)":"var(--ink)"};font-weight:600">${eur0(r.depass)}</b> · Dépensé <b style="color:#4ADE80;font-weight:600">${eur0(r.spent)}</b></div>
+    <div style="display:flex;gap:8px;margin-top:6px"><div style="flex:1;font-size:12px" class="muted">Marge avec plafonds<br><b class="num" style="font-size:15px;color:${r.mP<0?"var(--coral)":"#38BDF8"}">${sgn(r.mP,eur0)}</b></div><div style="flex:1;font-size:12px" class="muted">Marge réelle<br><b class="num" style="font-size:15px;color:${r.mR<0?"var(--coral)":"#4ADE80"}">${sgn(r.mR,eur0)}</b></div></div></div>`).join("");
+  return `<section class="card"><div class="ch"><h2>Mes mois : entré, budget, dépensé</h2><span class="s">depuis le début de mon budget</span></div>
+   <div class="muted" style="font-size:12px;display:flex;gap:12px;flex-wrap:wrap"><span><b style="color:#38BDF8">■</b> Reçu</span><span><b style="color:#94A3B8">■</b> Mes plafonds</span><span><b style="color:#FB7185">■</b> Dépassé</span><span><b style="color:#4ADE80">■</b> Dépensé réellement</span></div>${svg}
+   ${tr}
+   <p class="muted" style="font-size:12px;margin:8px 0 0">Dépassé = ce que j'ai dépensé au-dessus de mes plafonds. Marge avec plafonds = reçu − plafonds − dépassements. Marge réelle = reçu − déjà payé − prélèvements encore prévus. Touche un mois pour y aller. Avant le début de mon budget, rien n'est reconstitué.</p></section>`;
 }
 function vAnnee(){
   const now=nowMk(), yr=now.slice(0,4), open=!!state.anneeOpen;
@@ -2469,6 +2496,7 @@ function vAnalyse(){
     h+=anaBlock("m-fuites",vLeaks(mk,"m","Fuites et points d'attention (mois)"),false);
   } else {
     h+=vAnnee();
+    h+=anaBlock("a-mois",vMoisBloc(),true);
     h+=anaBlock("a-ou",vAnaOu(mk,start),true);
     h+=anaBlock("a-bilan",bilanTresoHtml(),true);
     h+=anaBlock("a-cag",cagBlockHtml(),true);
@@ -2992,6 +3020,7 @@ document.addEventListener("click",e=>{
     case "paie-f": state.paieF=t.dataset.v; render(); break;
     case "paie-tog": { const k=t.dataset.k; state.paieOpen=Object.assign({},state.paieOpen,{[k]:!(state.paieOpen||{})[k]}); render(); break; }
     case "prev-tog": { const k=t.dataset.k; state.prevOpen=Object.assign({},state.prevOpen,{[k]:!(state.prevOpen||{})[k]}); render(); break; }
+    case "mois-bilan": state.tab="budget"; state.budSeg="strat"; state.month=t.dataset.mk; state.bilanOpen=true; render(); window.scrollTo(0,0); break;
     case "goto-budget": state.tab="budget"; state.budSeg="mois"; state.month=t.dataset.mk; render(); window.scrollTo(0,0); break;
     case "sim-full": state.sim={mk:t.dataset.mk,raw:String(Math.round(Number(t.dataset.v))),amt:Math.round(Number(t.dataset.v))}; render(); break;
     case "sim-clear": state.sim=null; render(); break;
