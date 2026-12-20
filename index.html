@@ -934,9 +934,9 @@ function vHome(){
   // 4. budget du mois (une seule ligne)
   { const MM=budMarges(m0), B=MM.BB; const hc="var(--coral)", bc="#38BDF8";
     if(B.recu>0){ const mP=MM.mP, over=mP<-0.5, p=Math.abs(mP)/B.recu*100, pr=p>0&&p<1?"moins de 1":String(Math.round(p)), col=over?hc:bc, fill=Math.min(100,MM.prud/B.recu*100);
-      h+=`<section class="card click" data-goto="budget" data-bm="${m0}"><div class="muted" style="font-size:12.5px">Budget de ${esc(mn(m0))}</div><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:3px"><b style="font-size:18px;color:${col}">${over?"Plafonds trop hauts de "+eur0(-mP)+" ("+pr+" %)":"Marge avec mes plafonds : "+eur0(mP)+" ("+pr+" %)"}</b><span class="muted" style="font-size:18px">›</span></div>
+      h+=`<section class="card click" data-goto="budget" data-bm="${m0}"><div class="muted" style="font-size:12.5px">Budget de ${esc(mn(m0))}</div><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:3px"><b style="font-size:18px;color:${col}">${over?(MM.depass>0.5?"Tu dépenses "+eur0(-mP)+" de plus que tu ne reçois":"Plafonds trop hauts de "+eur0(-mP))+" ("+pr+" %)":"Marge avec mes plafonds : "+eur0(mP)+" ("+pr+" %)"}</b><span class="muted" style="font-size:18px">›</span></div>
       <div style="position:relative;height:10px;background:#1A2440;border-radius:9px;margin-top:12px;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:${fill}%;background:${col};border-radius:9px"></i></div>
-      <div class="muted" style="font-size:11.5px;margin-top:8px">Ce que tu reçois − tes plafonds du mois</div></section>`; }
+      <div class="muted" style="font-size:11.5px;margin-top:8px">Ce que tu reçois − tes plafonds du mois</div>${margeRap(m0)}</section>`; }
     else h+=`<section class="card click" data-goto="budget" data-bm="${m0}"><div class="muted" style="font-size:12.5px">Budget de ${esc(mn(m0))}</div><b style="font-size:15px">Revenus du mois pas encore connus</b></section>`; }
   // 3. dettes
   const ds=debtState(today);
@@ -1613,6 +1613,13 @@ function budBilan(mk){
   const repris=Math.max(0,r2(budgetOps(mk).filter(o=>kindOf(o.cat)==="epa").reduce((a,o)=>a+o.amt,0))), recu=salaire-tax+repris;
   return {G,salaire,tax,repris,recu,est:!salOps.length,spent,todo,diff:recu-spent-todo};
 }
+function margeRap(mk){
+  if(mk!==nowMk()) return "";
+  const pm=addM(mk,-1); let M; try{ M=budMarges(pm); }catch(e){ return ""; }
+  if(!(M.recu>0)||M.BB.est) return "";
+  const v=M.mR, p=Math.round(Math.abs(v)/M.recu*100), nm=mLabel(pm).split(" ")[0], neg=v<-0.5;
+  return `<div class="muted" style="border-top:1px solid var(--line);margin-top:12px;padding-top:9px;font-size:12px;display:flex;justify-content:space-between;gap:10px"><span>${esc(nm)}, marge réelle</span><b style="font-weight:600;color:${neg?"var(--coral)":"#4ADE80"}">${neg?"− "+eur0(-v):eur0(v)} (${p} %)</b></div>`;
+}
 function budMarges(mk){
   const BB=budBilan(mk), G=BB.G, recu=BB.recu, lst=[...G.ess.list,...G.non.list];
   const tot=BB.spent+BB.todo+Math.max(0,G.epa.spent||0), plaf=G.totalNet;
@@ -1668,11 +1675,11 @@ function vBudgetMonth(mk){
    <div class="row"><span class="muted">Ce mois</span><b class="num">${eur0(tax)}</b></div><div class="row"><span class="muted">Depuis janvier</span><b class="num">${eur0(ytd)}</b></div><div class="row"><span class="muted">Part de mes revenus avant impôt</span><b class="num">${salaire>0?Math.round(tax/salaire*100):0} %</b></div></section>`;
   const tot=BB.spent+BB.todo, over=BB.diff<-0.5, pOv=recu>0?Math.abs(BB.diff)/recu*100:0, prOv=pOv>0&&pOv<1?"moins de 1":String(Math.round(pOv)), colB=over?"var(--coral)":"#38BDF8";
   const lst=[...G.ess.list,...G.non.list], prudCat=lst.reduce((a,x)=>a+Math.max(x.plaf||0,x.spent+x.fixTodo),0), rest=lst.reduce((a,x)=>a+Math.max(0,(x.plaf||0)-x.spent-x.fixTodo),0);
-  const MMb=budMarges(mk), prud=MMb.prud, mP=recu-prud, overP=mP<-0.5, pP=recu>0?Math.abs(mP)/recu*100:0, prP=pP>0&&pP<1?"moins de 1":String(Math.round(pP)), colP=overP?"var(--coral)":"#38BDF8", depass=MMb.depass;
+  const MMb=budMarges(mk), prud=MMb.prud, PAST=mk<nowMk(), mPlan=recu-prud, mP=PAST?MMb.mR:mPlan, overP=mP<-0.5, pP=recu>0?Math.abs(mP)/recu*100:0, prP=pP>0&&pP<1?"moins de 1":String(Math.round(pP)), colP=overP?"var(--coral)":"#38BDF8", depass=MMb.depass;
   let h=baseHtml+`<section class="card"><div class="row" style="border-top:0"><div class="t"><b style="font-weight:400" class="muted">Mes plafonds de ${esc(mLabel(mk).split(" ")[0].toLowerCase())}</b><small style="white-space:normal;overflow:visible;text-overflow:clip">ce que je m'autorise à dépenser${depass>0.5?" · dont "+eur0(depass)+" de dépassement global déjà constaté":""}</small></div><span class="a num" style="font-size:18px;font-weight:700">${eur0(prud)}</span></div>
-   <div class="row" style="border-top:1px solid var(--line)"><div class="t"><b style="color:${colP}">${overP?"Plafonds trop hauts de "+eur0(-mP):"Marge avec mes plafonds"}</b>${overP?"":`<small>${prP} % de ce que tu reçois</small>`}</div><span class="a num" style="font-size:20px;font-weight:700;color:${colP}">${overP?"− "+eur0(-mP):eur0(mP)}</span></div>
-   <div style="position:relative;height:10px;background:#1A2440;border-radius:9px;margin-top:6px;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:${recu>0?Math.min(100,prud/recu*100):0}%;background:${colP};border-radius:9px"></i></div>
-   <p class="muted" style="font-size:12.5px;margin:8px 0 0;${overP?"color:var(--coral)":""}">${overP?"Tes plafonds dépassent ce que tu reçois. Baisse un plafond si tu le peux.":"Si tu dépenses exactement tous tes plafonds, il te reste "+eur0(mP)+"."}</p>
+   <div class="row" style="border-top:1px solid var(--line)"><div class="t"><b style="color:${colP}">${PAST?(overP?"Tu as dépensé "+eur0(-mP)+" de plus que tu n'as reçu":"Marge réelle"):overP?(depass>0.5?"Tu dépenses "+eur0(-mP)+" de plus que tu ne reçois":"Plafonds trop hauts de "+eur0(-mP)):"Marge avec mes plafonds"}</b>${overP?"":`<small>${prP} % de ce que ${PAST?"tu as reçu":"tu reçois"}</small>`}</div><span class="a num" style="font-size:20px;font-weight:700;color:${colP}">${overP?"− "+eur0(-mP):eur0(mP)}</span></div>
+   <div style="position:relative;height:10px;background:#1A2440;border-radius:9px;margin-top:6px;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:${recu>0?Math.min(100,(PAST?MMb.spent+MMb.todo:prud)/recu*100):0}%;background:${colP};border-radius:9px"></i></div>
+   <p class="muted" style="font-size:12.5px;margin:8px 0 0;${overP?"color:var(--coral)":""}">${PAST&&!overP?"Tu as reçu "+eur0(recu)+", tu as dépensé "+eur0(MMb.spent+MMb.todo)+". Tu avais prévu "+eur0(mPlan)+" de marge.":overP?((depass>0.5||PAST)?"Ce que tu as dépensé ou prévu dépasse ce que tu reçois ce mois-ci.":"Tes plafonds dépassent ce que tu reçois. Baisse un plafond si tu le peux."):"Si tu dépenses exactement tous tes plafonds, il te reste "+eur0(mP)+"."}</p>${margeRap(mk)}
    <div style="background:rgba(255,255,255,.04);border-radius:14px;padding:10px 12px;margin-top:12px"><b style="font-size:13px">Où j'en suis</b>
     <div class="row" style="padding:6px 0;border-top:0"><span class="muted" style="font-size:13px">Déjà payé</span><span class="num" style="font-size:14px">${eur0(BB.spent)}</span></div>
     <div class="row" style="padding:6px 0"><span class="muted" style="font-size:13px">Déjà prévu à venir<br><small>prélèvements, crédits : essentiel ${eur0(G.ess.todo)}, non essentiel ${eur0(G.non.todo)}, dettes ${eur0(G.det.todo)}</small></span><span class="num" style="font-size:14px">${eur0(BB.todo)}</span></div>
