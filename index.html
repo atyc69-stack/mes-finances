@@ -449,7 +449,7 @@ function recStatus(mk,budget){
     const rms=(budget&&cardDep)?[...(effDay(addM(mk,-1))>=20?[addM(mk,-1)]:[]),...(effDay(mk)<20?[mk]:[])]:[late?addM(mk,-1):mk];   // carte : achat à partir du 20 = débité le mois suivant, donc budget du mois suivant (date décalée comprise)
     const rmsAll=[...rms.filter(m=>!crossOf(m)),...Object.keys(r.mv||{}).filter(m=>crossOf(m)&&tmOf(crossOf(m))===mk)];
     for(const rm of rmsAll){
-    if(!recActive(r,crossOf(rm)?rm:((r.once&&(late||cardDep))?rm:mk))) continue;   // dépense unique par carte débitée le mois suivant : comptée au budget du mois suivant
+    if(!recActive(r,crossOf(rm)?rm:(((r.once||r.inst)&&(late||cardDep))?rm:mk))) continue;   // dépense unique par carte débitée le mois suivant : comptée au budget du mois suivant
     const amt=recAmount(r,rm);
     const tol=Math.max(2,Math.abs(amt)*0.12);
     const rx=r.match?new RegExp(r.match,"i"):null;
