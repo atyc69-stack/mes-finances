@@ -2444,7 +2444,7 @@ function anMonth(mk){
   return {mk,has:(spent>0||recu>0),plaf,spent,recu,e,pct:plaf>0?e/plaf*100:0,ok:e<=0.5,tenus,non,n:list.length,resu:r2(recu-spent)};
 }
 function vMoisBloc(){
-  const now=nowMk(), yr=now.slice(0,4), bs=S().prefs.budStart||(yr+"-10"), rows=[];
+  const now=nowMk(), yr=now.slice(0,4), bs=S().prefs.budStart||"2026-10", rows=[];
   for(let m=bs; m<=now; m=addM(m,1)){ const x=budMarges(m); if(x.plaf>0||x.spent>0) rows.push({mk:m,cur:m===now,...x}); }
   if(!rows.length) return "";
   const nx=addM(now,1), mn=m=>mLabel(m).split(" ")[0], W=940, H=250, base=200, top=50;
@@ -2467,7 +2467,7 @@ function vMoisBloc(){
 }
 function vAnnee(){
   const now=nowMk(), yr=now.slice(0,4), open=!!state.anneeOpen;
-  const bs=S().prefs.budStart||(yr+"-10");
+  const bs=S().prefs.budStart||"2026-10";
   const data=[]; for(let i=1;i<=12;i++){ const m=yr+"-"+String(i).padStart(2,"0"); if(m<=now){ const x=anMonth(m); x.bud=m>=bs&&x.plaf>0; data.push(x); } }
   const done=data.filter(x=>x.has), bud=done.filter(x=>x.bud), nOk=bud.filter(x=>x.ok).length;
   const totRecu=r2(done.reduce((a,x)=>a+x.recu,0)), totSp=r2(done.reduce((a,x)=>a+x.spent,0));
@@ -2552,8 +2552,12 @@ function bilanChart(rows){
     const col=r.v>=0?"#4ADE80":"#FF7A6B", yy=y(r.v), top=Math.min(yy,y0), h=Math.max(1.5,Math.abs(yy-y0)), prev=r.kind==="prev";
     g+=`<g data-act="bilan-set" data-mk="${r.mk}" style="cursor:pointer"><rect x="${(cx-bw/2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${prev?"none":col}" ${prev?`stroke="${col}" stroke-width="2" stroke-dasharray="4 3"`:""}><title>${esc(mLabel(r.mk))} · ${prev?"prévision":"réel"} : ${eur0(r.v)}</title></rect><text x="${cx}" y="${r.v>=0?(top-4).toFixed(1):(top+h+11).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${col}">${nf(r.v)}</text></g>`; });
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Bilan de trésorerie fin de mois">${g}</svg>`; }
+function cagSplit(c){ const t={compte:0,epargne:0,credit:0}; if(!c) return t; const full=Number(c.tot||c.amt)||0;
+  if(c.parts){ let sm=0; for(const p of c.parts){ const v=Number(p.amt)||0; if(t[p.k]!=null){ t[p.k]+=v; sm+=v; } } t.compte=Math.max(0,r2(full-sm)); }
+  else { const v=Number(c.amt)||0; if(t[c.choice]==null) return t; t[c.choice]+=v; if(c.choice!=="compte") t.compte+=Math.max(0,full-v); }
+  return t; }
 function cagYear(){ const B=(S().prefs||{}).cagChoix||{}, yr=nowMk().slice(0,4), t={compte:0,epargne:0,credit:0}; let n=0;
-  for(const [m,c] of Object.entries(B)){ if(!m.startsWith(yr)||!c||t[c.choice]==null) continue; n++; const full=Number(c.tot||c.amt)||0, a=Number(c.amt)||0; t[c.choice]+=a; if(c.choice!=="compte") t.compte+=Math.max(0,full-a); }
+  for(const [m,c] of Object.entries(B)){ if(!m.startsWith(yr)||!c) continue; const sp=cagSplit(c); if(!(sp.compte+sp.epargne+sp.credit>0)) continue; n++; t.compte+=sp.compte; t.epargne+=sp.epargne; t.credit+=sp.credit; }
   return {t,n,tot:r2(t.compte+t.epargne+t.credit)}; }
 function cagChart(){ const C=cagYear(); const yr=nowMk().slice(0,4);
   if(!(C.tot>0)) return `<div style="margin-top:4px"><p class="muted" style="font-size:12.5px;margin:4px 0 0">Aucune cagnotte pour l'instant. Elle apparaît ici quand un mois se termine avec de l'argent non dépensé et que tu as choisi quoi en faire.</p></div>`;
@@ -2571,7 +2575,7 @@ function bilanTresoHtml(){ const rows=bilanSeries(); const known=rows.filter(r=>
    <div class="muted" style="font-size:11.5px">Barre pleine = réel · barre en pointillés = prévision · <b style="color:#FFB86B">?</b> = mois pas encore renseigné (touche-le pour saisir le solde de ta banque). Les mois avant novembre ne sont pas reconstitués : l'appli les enregistre à partir de maintenant.</div>${form}${cmp}</section>`; }
 function cagBlockHtml(){ return `<section class="card"><div class="ch"><h2>Mes cagnottes ${nowMk().slice(0,4)}</h2><span class="s">fins de mois positives</span></div>${cagChart()}</section>`; }
 /* --- cagnotte --- */
-function cagInfo(){ const pm=addM(nowMk(),-1); if(pm<(S().prefs.budStart||nowMk().slice(0,4)+"-10")) return null; const B=budBilan(pm); if(!B||!(B.recu>0)) return null;
+function cagInfo(){ const pm=addM(nowMk(),-1); if(pm<(S().prefs.budStart||"2026-10")) return null; const B=budBilan(pm); if(!B||!(B.recu>0)) return null;
   return {mk:pm,amt:r2(B.recu-B.spent),recu:B.recu,spent:B.spent,ch:(((S().prefs||{}).cagChoix||{})[pm])||null}; }
 function cagSectionHtml(){ const C=cagInfo(), mn=m=>mLabel(m).split(" ")[0].toLowerCase(); const dm=n=>/^[aeiouéèàô]/i.test(n)?"d'"+n:"de "+n;
   const MF=budMarges(nowMk()); const mcur=mn(nowMk());
@@ -2581,14 +2585,22 @@ function cagSectionHtml(){ const C=cagInfo(), mn=m=>mLabel(m).split(" ")[0].toLo
   h+=`<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:8px"><b style="font-size:14px">Cagnotte de ${esc(mn(C.mk))}</b></div>`;
   if(C.amt<=0.5) return h+`<div class="muted" style="font-size:13px;margin-top:4px">Pas de cagnotte en ${esc(mn(C.mk))} : tu as reçu ${eur(C.recu)} et dépensé ${eur(C.spent)}.</div></section>`;
   h+=`<div style="font-size:14px;margin-top:4px">Par rapport à tes rentrées ${dm(esc(mn(C.mk)))}, il te reste <b class="num" style="color:#4ADE80">${eur(C.amt)}</b> que tu n'as pas dépensés.</div><div class="muted" style="font-size:12px;margin-top:2px">Reçu − dépensé, mois terminé.</div>`;
-  const nm={compte:"Je les laisse sur le compte",epargne:"Je les mets en épargne ou en investissement",credit:"Je rembourse un crédit en cours"};
-  if(C.ch){ const c=C.ch; h+=`<div class="row" style="background:rgba(94,234,212,.08);border-radius:12px;padding:10px;margin-top:10px"><div class="t" style="white-space:normal"><b style="white-space:normal">✅ ${esc(nm[c.choice]||"")}</b><small style="white-space:normal">${c.choice==="compte"?"pour combler le découvert":esc(eur(c.amt))+(c.to?" · "+esc(c.to):"")}</small></div></div>${c.choice!=="compte"?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Pense à faire ce virement à ta banque, puis enregistre-le dans Opérations › Saisir › Virement.</p>`:""}<button class="btn sm" style="margin-top:8px" data-act="cag-redo">Changer mon choix</button></section>`; return h; }
-  const pk=state.cagPick||{}, opt=(v,sub)=>`<button type="button" data-act="cag-pick" data-v="${v}" style="width:100%;text-align:left;color:inherit;cursor:pointer;margin-top:8px;border:1px solid ${pk.v===v?"#38BDF8":"var(--line)"};border-radius:12px;padding:10px 12px;background:${pk.v===v?"rgba(56,189,248,.10)":"none"}"><b style="font-size:14px">${nm[v]}</b><div class="muted" style="font-size:12.5px">${sub}</div></button>`;
-  h+=`<div style="font-weight:700;margin-top:12px">Qu'en fais-tu ?</div>`+opt("compte","pour combler le découvert")+opt("epargne","je choisis le compte (LDD, PER, assurance-vie…)")+opt("credit","je choisis lequel, en entier ou en partie");
-  if(pk.v==="epargne"){ const L=(S().accounts||[]).filter(a=>a.type!=="courant"); h+=`<div class="muted" style="font-size:12.5px;margin:10px 0 4px">Sur quel compte ?</div><div class="ychips">${L.map(a=>`<button type="button" class="mchip ${pk.to===a.name?"on":""}" data-act="cag-to" data-v="${esc(a.name)}">${esc(a.name)}</button>`).join("")||'<span class="muted" style="font-size:12.5px">Aucun compte d\'épargne.</span>'}</div>`; }
-  if(pk.v==="credit"){ const L=stCredits(); h+=`<div class="muted" style="font-size:12.5px;margin:10px 0 4px">Quel crédit ? (ordre conseillé : celui qui libère le plus de mensualité par euro payé)</div><div class="ychips">${L.map((x,i)=>`<button type="button" class="mchip ${pk.to===x.c.name?"on":""}" data-act="cag-to" data-v="${esc(x.c.name)}">${i+1}. ${esc(x.c.name.replace(" – "," · "))}</button>`).join("")||'<span class="muted" style="font-size:12.5px">Aucun crédit éligible.</span>'}</div>`; }
-  if(pk.v==="epargne"||pk.v==="credit") h+=`<div class="muted" style="font-size:12.5px;margin:10px 0 4px">Montant (tout ou une partie, le reste reste sur le compte)</div><input class="in num" id="cag-amt" inputmode="decimal" value="${String(C.amt).replace(".",",")}" style="width:140px">`;
-  h+=`<button type="button" class="btn pri" style="margin-top:12px;width:100%" data-act="cag-ok" ${pk.v?"":"disabled"}>Valider mon choix</button></section>`; return h; }
+  if(C.ch){ const c=C.ch;
+    if(c.parts){ const sp=cagSplit(c), L=[...c.parts.map(p=>[(p.k==="epargne"?"Épargne : ":"Crédit : ")+p.to,p.amt]),...(sp.compte>0.004?[["Reste sur le compte",sp.compte]]:[])];
+      h+=`<div style="background:rgba(94,234,212,.08);border-radius:12px;padding:10px 12px;margin-top:10px"><b>✅ Cagnotte répartie</b>${L.map(x=>`<div class="row" style="padding:5px 0;border:0"><span style="font-size:13px">${esc(x[0])}</span><b class="num">${eur(x[1])}</b></div>`).join("")}</div>${c.parts.length?`<p class="muted" style="font-size:12.5px;margin:8px 0 0">Pense à faire ${c.parts.length>1?"ces "+c.parts.length+" virements":"ce virement"} à ta banque, puis enregistre-${c.parts.length>1?"les":"le"} dans Opérations › Saisir › Virement.</p>`:""}<button class="btn sm" style="margin-top:8px" data-act="cag-redo">Changer ma répartition</button></section>`; return h; }
+    const nm0={compte:"Je les laisse sur le compte",epargne:"Je les mets en épargne ou en investissement",credit:"Je rembourse un crédit en cours"};
+    h+=`<div class="row" style="background:rgba(94,234,212,.08);border-radius:12px;padding:10px;margin-top:10px"><div class="t" style="white-space:normal"><b style="white-space:normal">✅ ${esc(nm0[c.choice]||"")}</b><small style="white-space:normal">${c.choice==="compte"?"pour combler le découvert":esc(eur(c.amt))+(c.to?" · "+esc(c.to):"")}</small></div></div>${c.choice!=="compte"?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Pense à faire ce virement à ta banque, puis enregistre-le dans Opérations › Saisir › Virement.</p>`:""}<button class="btn sm" style="margin-top:8px" data-act="cag-redo">Changer mon choix</button></section>`; return h; }
+  const parts=state.cagParts;
+  if(!parts){
+    h+=`<div style="font-weight:700;margin-top:12px">Qu'en fais-tu ?</div><div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="cag-all" data-v="compte">Tout sur le compte</button><button type="button" class="btn sm" data-act="cag-all" data-v="epargne">Tout en épargne</button><button type="button" class="btn sm" data-act="cag-all" data-v="credit">Tout sur un crédit</button></div><div style="margin-top:12px"><button type="button" class="btn pri sm" data-act="cag-split">Ou répartir en plusieurs parts ›</button></div><div class="muted" style="margin-top:12px;font-size:12.5px">Reste à répartir : <b style="color:var(--ink)">${eur0(C.amt)}</b></div></section>`; return h; }
+  const EP=(S().accounts||[]).filter(a=>a.type!=="courant"), CR=stCredits();
+  const val=p=>Math.max(0,parseAmt(String(p.amt||"").trim())||0), used=r2(parts.reduce((a,p)=>a+val(p),0)), reste=r2(C.amt-used), over=reste<-0.004;
+  h+=`<div style="font-weight:700;margin-top:12px">Qu'en fais-tu ?</div>`+parts.map((p,i)=>`<div style="display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:12px;padding:8px;margin-top:8px"><select class="in" data-cagsel="${i}" style="flex:1;min-width:0;height:34px"><option value="">Choisir…</option><optgroup label="Épargne ou investissement">${EP.map(a=>`<option value="epargne|${esc(a.name)}" ${p.k==="epargne"&&p.to===a.name?"selected":""}>${esc(a.name)}</option>`).join("")}</optgroup><optgroup label="Rembourser un crédit">${CR.map(x=>`<option value="credit|${esc(x.c.name)}" ${p.k==="credit"&&p.to===x.c.name?"selected":""}>${esc(x.c.name.replace(" – "," · "))}</option>`).join("")}</optgroup></select><input class="in num" data-cagamt="${i}" inputmode="decimal" value="${esc(String(p.amt==null?"":p.amt).replace(".",","))}" placeholder="€" style="width:84px;height:34px;text-align:right"><button type="button" class="ibtn" data-act="cag-del" data-i="${i}" aria-label="Retirer cette part">✕</button></div>`).join("")
+   +`<button type="button" class="btn sm" style="margin-top:8px;border-style:dashed" data-act="cag-add">+ Ajouter une part</button>
+   <div class="row" style="margin-top:10px;padding:9px 10px;border-radius:12px;background:${over?"rgba(255,122,107,.10)":"rgba(74,222,128,.07)"}"><span style="font-size:13px">${over?"Tu dépasses la cagnotte":"Reste sur le compte <span class=\"muted\">(automatique)</span>"}</span><b class="num" style="color:${over?"var(--coral)":"#4ADE80"}">${over?"− "+eur(-reste):eur(reste)}</b></div>
+   <div style="display:flex;height:12px;border-radius:9px;overflow:hidden;margin-top:12px;background:#1A2440">${parts.map(p=>`<i style="width:${C.amt>0?Math.min(100,val(p)/C.amt*100):0}%;background:${p.k==="credit"?"#FF7A6B":"#5EEAD4"}"></i>`).join("")}<i style="flex:1;background:${over?"#FF7A6B":"#4ADE80"}"></i></div>
+   <div class="muted" style="font-size:12px;margin-top:6px">${eur0(C.amt)} à répartir · ${eur(used)} en parts · ${over?"trop":eur(Math.max(0,reste))+" sur le compte"}</div>
+   <button type="button" class="btn pri" style="margin-top:12px;width:100%" data-act="cag-ok" ${over||!used?"disabled":""}>Valider ma répartition</button><button type="button" class="btn sm" style="margin-top:8px" data-act="cag-cancel">Annuler</button></section>`; return h; }
 function homeReminders(){ let h=""; const mn=m=>mLabel(m).split(" ")[0].toLowerCase(), m0=nowMk(), pm=addM(m0,-1);
   const C=cagInfo(); if(C&&C.amt>0.5&&!C.ch) h+=`<section class="card click" data-act="goto-strat" style="border-color:rgba(255,184,107,.45);background:rgba(255,184,107,.08)"><div style="font-size:14.5px"><b>💰 Cagnotte de ${esc(mn(C.mk))}</b> : <b class="num">${eur(C.amt)}</b></div><div class="muted" style="font-size:12.5px;margin-top:2px">Tu n'as pas encore choisi quoi en faire.</div><div style="margin-top:6px;color:var(--amber);font-size:13px;font-weight:600">Choisir ›</div></section>`;
   const a0=gwUnnoted(m0), a1=gwUnnoted(pm), n=a0+a1;
@@ -3122,13 +3134,19 @@ document.addEventListener("click",e=>{
     case "bilan-set": state.bilanEdit=t.dataset.mk; render(); break;
     case "bilan-cancel": state.bilanEdit=null; render(); break;
     case "bilan-del": { const P=S().prefs; if(P.bilanFin) delete P.bilanFin[t.dataset.mk]; state.bilanEdit=null; saveSettings(); render(); break; }
-    case "cag-pick": state.cagPick={v:t.dataset.v}; render(); break;
-    case "cag-to": state.cagPick=Object.assign({},state.cagPick,{to:t.dataset.v}); render(); break;
-    case "cag-redo": { const C=cagInfo(); if(C&&S().prefs.cagChoix) delete S().prefs.cagChoix[C.mk]; saveSettings(); render(); break; }
-    case "cag-ok": { const C=cagInfo(), pk=state.cagPick||{}; if(!C||!pk.v){ toast("Choisis une option"); break; }
-      if((pk.v==="epargne"||pk.v==="credit")&&!pk.to){ toast(pk.v==="epargne"?"Choisis le compte":"Choisis le crédit"); break; }
-      let amt=C.amt; if(pk.v!=="compte"){ const inp=$("#cag-amt"); if(inp&&inp.value.trim()!==""){ const v=parseAmt(inp.value); if(isFinite(v)&&v>0) amt=Math.min(v,C.amt); } } else amt=C.amt;
-      const P=S().prefs; P.cagChoix=P.cagChoix||{}; P.cagChoix[C.mk]={choice:pk.v,amt:r2(amt),tot:C.amt,to:pk.to||"",d:todayISO()}; state.cagPick=null; saveSettings(); render(); toast("Choix enregistré"); break; }
+    case "cag-split": state.cagParts=[{k:"",to:"",amt:""}]; render(); break;
+    case "cag-all": { const C=cagInfo(); if(!C) break; const v=t.dataset.v;
+      if(v==="compte"){ const P=S().prefs; P.cagChoix=P.cagChoix||{}; P.cagChoix[C.mk]={parts:[],tot:C.amt,d:todayISO()}; state.cagParts=null; saveSettings(); render(); toast("Choix enregistré"); }
+      else { state.cagParts=[{k:v,to:"",amt:String(C.amt)}]; render(); }
+      break; }
+    case "cag-add": { state.cagParts=[...(state.cagParts||[]),{k:"",to:"",amt:""}]; render(); break; }
+    case "cag-del": { const i=Number(t.dataset.i); state.cagParts=(state.cagParts||[]).filter((_,j)=>j!==i); if(!state.cagParts.length) state.cagParts=[{k:"",to:"",amt:""}]; render(); break; }
+    case "cag-cancel": state.cagParts=null; render(); break;
+    case "cag-redo": { const C=cagInfo(); if(C&&S().prefs.cagChoix) delete S().prefs.cagChoix[C.mk]; state.cagParts=null; saveSettings(); render(); break; }
+    case "cag-ok": { const C=cagInfo(), parts=state.cagParts||[]; if(!C||!parts.length){ toast("Ajoute au moins une part"); break; }
+      const out=[]; let sm=0; for(const p of parts){ const v=r2(parseAmt(String(p.amt||"").trim())||0); if(!(v>0)&&!p.to&&!p.k) continue; if(!p.k||!p.to){ toast("Choisis le compte ou le crédit de chaque part"); return; } if(!(v>0)){ toast("Indique un montant pour chaque part"); return; } out.push({k:p.k,to:p.to,amt:v}); sm+=v; }
+      if(!out.length){ toast("Ajoute au moins une part"); break; } if(sm>C.amt+0.005){ toast("Le total dépasse la cagnotte"); break; }
+      const P=S().prefs; P.cagChoix=P.cagChoix||{}; P.cagChoix[C.mk]={parts:out,tot:C.amt,d:todayISO()}; state.cagParts=null; saveSettings(); render(); toast("Répartition enregistrée"); break; }
     case "annee-tog": state.anneeOpen=!state.anneeOpen; render(); break;
     case "annee-mois": state.anneeMk=t.dataset.v; render(); break;
     case "annee-filt": state.anneeFilt=t.dataset.v; render(); break;
@@ -3367,6 +3385,10 @@ document.addEventListener("input",e=>{ if(e.target.dataset&&e.target.dataset.dv)
 document.addEventListener("change",e=>{ const id=e.target.dataset&&e.target.dataset.rectotal; if(id){ const r=(S().recurring||[]).find(x=>x.id===id), v=parseAmt(e.target.value||""); if(r&&v>0){ r.total=r2(v); saveSettings(); render(); toast("Total noté"); } } });
 document.addEventListener("change",e=>{ const k=e.target.dataset&&e.target.dataset.gwnote; if(k){ const D=gwData(state.month); const x=D[k]=D[k]||{}; x.note=e.target.value; saveSettings(); } });
 document.addEventListener("change",e=>{ if(e.target.dataset&&e.target.dataset.dv) dvSync(e.target); });
+document.addEventListener("change",e=>{ const d=e.target.dataset; if(!d||(d.cagsel==null&&d.cagamt==null)) return; const P=state.cagParts||[];
+  if(d.cagsel!=null){ const i=Number(d.cagsel); if(P[i]){ const v=String(e.target.value), j=v.indexOf("|"); P[i].k=v?v.slice(0,j):""; P[i].to=v?v.slice(j+1):""; } }
+  else { const i=Number(d.cagamt); if(P[i]) P[i].amt=e.target.value; }
+  state.cagParts=P; render(); });
 document.addEventListener("input",e=>{ if(e.target.matches&&e.target.matches("[data-spl-amt]")) splReste(); });
 document.addEventListener("change",e=>{ if(e.target.matches&&e.target.matches("[data-spl-sel]")){ splRead(); } });
 document.addEventListener("submit",e=>{
