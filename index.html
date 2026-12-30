@@ -1618,11 +1618,13 @@ function vBudget(){
 function budBilan(mk){
   const netFixe=netFixeNow();
   const salOps=budgetOps(mk).filter(o=>o.cat==="rev"&&/Salaire|Acompte|Primes/.test(o.sub||""));
-  const salaire=salOps.length?salOps.reduce((a,o)=>a+o.amt,0):netFixe+commsOf(addM(mk,-1),false);
+  const isNet=o=>!!o.todoPaie&&!o.paieOf, netOps=salOps.filter(isNet), grossOps=salOps.filter(o=>!isNet(o));   // montant viré saisi avant le bulletin : déjà net d'impôt
+  const salNet=r2(netOps.reduce((a,o)=>a+o.amt,0));
+  const salaire=salOps.length?r2(grossOps.reduce((a,o)=>a+o.amt,0)):netFixe+commsOf(addM(mk,-1),false);
   const G=planGroups(mk), spent=G.ess.spent+G.non.spent+G.det.spent, todo=G.ess.todo+G.non.todo+G.det.todo;
-  const T=G.tax, tax=(salOps.length&&T.spent>0)?T.spent:Math.max(T.plaf||0,T.spent);
-  const repris=Math.max(0,r2(budgetOps(mk).filter(o=>kindOf(o.cat)==="epa").reduce((a,o)=>a+o.amt,0))), recu=salaire-tax+repris;
-  return {G,salaire,tax,repris,recu,est:!salOps.length,spent,todo,diff:recu-spent-todo};
+  const T=G.tax, netOnly=salOps.length>0&&!grossOps.length, tax=netOnly?0:((salOps.length&&T.spent>0)?T.spent:Math.max(T.plaf||0,T.spent));
+  const repris=Math.max(0,r2(budgetOps(mk).filter(o=>kindOf(o.cat)==="epa").reduce((a,o)=>a+o.amt,0))), recu=salaire-tax+salNet+repris;
+  return {G,salaire,salNet,netOnly,tax,repris,recu,est:!salOps.length,spent,todo,diff:recu-spent-todo};
 }
 function margeRap(mk){
   if(mk!==nowMk()) return "";
@@ -1670,20 +1672,19 @@ function tgtHtml(mk,g,col,now){
 }
 function vBudgetMonth(mk){
   const plan=fixedPlan(mk,true), netFixe=netFixeNow();
-  const salOps=budgetOps(mk).filter(o=>o.cat==="rev"&&/Salaire|Acompte|Primes/.test(o.sub||""));
-  const salaire=salOps.length?salOps.reduce((a,o)=>a+o.amt,0):netFixe+commsOf(addM(mk,-1),false);
   const G=planGroups(mk), tg=Object.assign({ess:50,non:30,det:20,epa:0},S().prefs.targets||{});
-  const BB=budBilan(mk), recu=BB.recu, tax=BB.tax;
+  const BB=budBilan(mk), recu=BB.recu, tax=BB.tax, salaire=BB.salaire;
   const marge=recu-G.totalNet, reel=recu-(G.ess.spent+G.non.spent+G.det.spent); const pc=v=>recu>0?Math.round(v/recu*100):0;
   let ytd=0; for(const m of allMonths()) if(m.slice(0,4)===mk.slice(0,4)&&m<=mk) ytd+=groupTotals(m).imp;
   const baseHtml=`<section class="card"><div class="ch"><h2>Argent arrivé sur mon compte</h2><span class="s">base de tous les pourcentages</span></div>
-   <div class="row"><div class="t"><b style="font-weight:400" class="muted">Revenus avant impôt</b><small>${BB.est?"estimés : net fixe + commissions sûres":"paie reçue, commissions comprises"}</small></div><span class="a num" style="font-size:16px;font-weight:700">${eur0(salaire)}</span></div>
-   <div class="row"><div class="t"><b style="font-weight:400" class="muted">Impôt prélevé à la source</b></div><span class="a num neg" style="font-size:16px;font-weight:700">− ${eur0(tax)}</span></div>
+   ${(BB.est||salaire>0)?`<div class="row"><div class="t"><b style="font-weight:400" class="muted">Revenus avant impôt</b><small>${BB.est?"estimés : net fixe + commissions sûres":"paie reçue, commissions comprises"}</small></div><span class="a num" style="font-size:16px;font-weight:700">${eur0(salaire)}</span></div>
+   <div class="row"><div class="t"><b style="font-weight:400" class="muted">Impôt prélevé à la source</b></div><span class="a num neg" style="font-size:16px;font-weight:700">− ${eur0(tax)}</span></div>`:""}
+   ${BB.salNet>0?`<div class="row"><div class="t"><b style="font-weight:400" class="muted">Paie reçue sur le compte</b><small style="white-space:normal">montant viré, déjà net d'impôt. Détail à venir avec ton bulletin</small></div><span class="a num" style="font-size:16px;font-weight:700">${eur(BB.salNet)}</span></div>`:""}
    ${BB.repris>0?`<div class="row"><div class="t"><b style="font-weight:400" class="muted">Repris sur mon épargne</b></div><span class="a num pos" style="font-size:16px;font-weight:700">+ ${eur0(BB.repris)}</span></div>`:""}
-   <div class="row" style="border-top:1px solid var(--line)"><div class="t"><b>Reçu sur le compte</b></div><span class="a num" style="font-size:20px;font-weight:700;color:#38BDF8">${eur0(recu)}</span></div>
+   <div class="row" style="border-top:1px solid var(--line)"><div class="t"><b>Reçu sur le compte</b></div><span class="a num" style="font-size:20px;font-weight:700;color:#38BDF8">${BB.salNet>0?eur(recu):eur0(recu)}</span></div>
    <p class="muted" style="font-size:12px;margin:6px 0 0">L'impôt n'est plus compté dans « Essentiel » : il est suivi plus bas, dans « Mes impôts ».</p></section>`;
   const taxHtml=`<section class="card"><div class="ch"><h2>Mes impôts</h2><span class="s">suivi à part, hors des 50 / 30 / 20</span></div>
-   <div class="row"><span class="muted">Ce mois</span><b class="num">${eur0(tax)}</b></div><div class="row"><span class="muted">Depuis janvier</span><b class="num">${eur0(ytd)}</b></div><div class="row"><span class="muted">Part de mes revenus avant impôt</span><b class="num">${salaire>0?Math.round(tax/salaire*100):0} %</b></div></section>`;
+   <div class="row"><span class="muted">Ce mois</span><b class="num">${BB.netOnly?"à venir avec le bulletin":eur0(tax)}</b></div><div class="row"><span class="muted">Depuis janvier</span><b class="num">${eur0(ytd)}</b></div><div class="row"><span class="muted">Part de mes revenus avant impôt</span><b class="num">${salaire>0?Math.round(tax/salaire*100):0} %</b></div></section>`;
   const tot=BB.spent+BB.todo, over=BB.diff<-0.5, pOv=recu>0?Math.abs(BB.diff)/recu*100:0, prOv=pOv>0&&pOv<1?"moins de 1":String(Math.round(pOv)), colB=over?"var(--coral)":"#38BDF8";
   const lst=[...G.ess.list,...G.non.list], prudCat=lst.reduce((a,x)=>a+Math.max(x.plaf||0,x.spent+x.fixTodo),0), rest=lst.reduce((a,x)=>a+Math.max(0,(x.plaf||0)-x.spent-x.fixTodo),0);
   const MMb=budMarges(mk), prud=MMb.prud, PAST=mk<nowMk(), mPlan=recu-prud, mP=PAST?MMb.mR:mPlan, overP=mP<-0.5, pP=recu>0?Math.abs(mP)/recu*100:0, prP=pP>0&&pP<1?"moins de 1":String(Math.round(pP)), colP=overP?"var(--coral)":"#38BDF8", depass=MMb.depass;
