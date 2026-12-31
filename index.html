@@ -390,6 +390,16 @@ const state={ ready:false, settings:null, months:{}, tab:(TABS.includes(location
   month:mkOf(todayISO()), budSeg:"mois", form:{kind:"dep"}, editId:null, editMk:null, filter:{cat:"",q:"",acc:"",neu:false,kind:""}, confirm:null,
   editRec:null, editCredit:null, editAcc:null, importPreview:null, patSeg:"comptes", editCard:false, avOpen:{}, opOpen:{}, avJust:{}, avDebit:null, avCard:null, reco:null, opsTab:"saisir", cardFilter:null, payeOpen:false };
 
+const VIEW_KEYS=["tab","budSeg","anaSeg","patSeg","opsTab","month"];
+try{ const hs=history.state; if(hs&&hs.tab&&TABS.includes(hs.tab)) for(const k of VIEW_KEYS) if(hs[k]!=null) state[k]=hs[k]; }catch(e){}
+let _lastView=null;
+function viewSnap(){ const o={}; for(const k of VIEW_KEYS) o[k]=state[k]; return o; }
+function syncHistory(){ try{ const v=viewSnap(), m=Object.assign({},v); delete m.month; const j=JSON.stringify(m);
+  if(_lastView===null){ _lastView=j; history.replaceState(v,"","#"+v.tab); return; }
+  if(j===_lastView){ history.replaceState(v,"","#"+v.tab); return; }
+  _lastView=j; history.pushState(v,"","#"+v.tab); }catch(e){} }
+window.addEventListener("popstate",e=>{ const v=e.state; if(v&&v.tab){ for(const k of VIEW_KEYS) if(k in v) state[k]=v[k]; } else { const t=location.hash.slice(1); if(TABS.includes(t)) state.tab=t; }
+  state.confirm=null; state.editId=null; state.voiceOpen=false; const m=viewSnap(); delete m.month; _lastView=JSON.stringify(m); render(); });
 const S=()=>state.settings;
 const cats=()=>S().cats;
 const catById=id=>cats().find(c=>c.id===id);
@@ -3170,8 +3180,9 @@ function render(){
   state.prefillFresh=false;
   try{ virBm(); }catch(e){}
   if(focus){ const el=document.getElementById(focus); if(el) el.focus(); }
+  syncHistory();
 }
-function go(tab){ if(tab==="budget"&&state.tab!=="budget") state.month=nowMk(); state.tab=tab; state.confirm=null; state.avJust={}; try{history.replaceState(null,"","#"+tab);}catch(e){} render(); window.scrollTo({top:0}); }
+function go(tab){ if(tab==="budget"&&state.tab!=="budget") state.month=nowMk(); state.tab=tab; state.confirm=null; state.avJust={}; render(); window.scrollTo({top:0}); }
 
 /* =====================================================================
    ACTIONS
