@@ -1942,14 +1942,16 @@ function bilanFin(){ // compte juste avant la prochaine paie : mois précédent 
   const cc=S().accounts.find(a=>a.id==="cc"); if(!cc||cc.balance==null) return null;
   const m0=nowMk(), prev=addM(m0,-1), bal=accBalance(cc), out=[];
   const PAIE=["Salaire","Primes & commissions","Notes de frais","Prélèvement à la source"];
-  const pp=opsOf(prev).filter(o=>o.acc===cc.id&&!o.card&&PAIE.includes(o.sub)&&Number(o.d.slice(8))>=25);
-  if(pp.length&&paieRecue(prev)){ let after=0; const pe=prev+"-31";
+  const realAt=(prev)=>{ const pp=opsOf(prev).filter(o=>o.acc===cc.id&&!o.card&&PAIE.includes(o.sub)&&Number(o.d.slice(8))>=25);
+    if(!(pp.length&&paieRecue(prev))) return null; let after=0; const pe=prev+"-31";
     for(const mk of allMonths()) for(const o of opsOf(mk)){ if(mk<=prev&&!(o.card)) continue; if(o.acc!==cc.id||o.d<=cc.balanceDate&&!o.debAt&&!o.pointAt) continue;
       if(!o.card&&o.d>pe&&o.d>cc.balanceDate&&(o.sub!=="Règlement carte"||o.manualReg)&&!o.imported&&!o.inBal&&!o.wait) after+=o.amt;
       else if(!o.card&&o.pointAt&&o.d>pe&&o.pointAt>=cc.balanceDate&&o.d<=cc.balanceDate&&!o.inBal) after+=o.amt;
       else if(o.card&&o.debited&&(o.debAt||"9999")>=cc.balanceDate&&!o.inBal&&!cardSettled(cardMk(o))&&cardMk(o)>prev) after+=o.amt; }
-    out.push({mk:prev,v:r2(bal-after-pp.reduce((a,o)=>a+o.amt,0)),real:true}); }
-  const D=debitsData(), rows=projection(4,false); out.push({mk:m0,v:D.prevision,real:false});
+    return r2(bal-after-pp.reduce((a,o)=>a+o.amt,0)); };
+  const vP=realAt(prev); if(vP!=null) out.push({mk:prev,v:vP,real:true});
+  const lastD=m0+"-"+pad(lastDay(m0)); let vC=null; if(todayISO()>=lastD) vC=realAt(m0); // dernier jour du mois et paie du mois reçue : le mois est bouclé
+  const D=debitsData(), rows=projection(4,false); out.push(vC!=null?{mk:m0,v:vC,real:true}:{mk:m0,v:D.prevision,real:false});
   let aft=D.apresPaie; for(let i=1;i<=2;i++){ const r=rows[i]; if(!r) break; const b=r2(aft-r.out); out.push({mk:r.mk,v:b,real:false}); aft=r2(b+r.inc); }
   return out; }
 function bilanFinHtml(){ const L=bilanFin(); if(!L||!L.length) return ""; const mn=m=>{ const t=mLabel(m).split(" ")[0]; return t.charAt(0).toUpperCase()+t.slice(1); };
@@ -2590,7 +2592,8 @@ function snapBilan(){ try{ const L=bilanFin(); if(!L) return; const P=S().prefs;
 function bilanSeries(){ const now=nowMk(), yr=now.slice(0,4), L=bilanFin()||[], B=(S().prefs||{}).bilanFin||{}, rows=[], last=now;
   for(let m="2026-01";m<=last;m=addM(m,1)){ const live=L.find(x=>x.mk===m), st=B[m];
     const ai=st?{cr:Number(st.cr)||0,ep:Number(st.ep)||0,pend:!!st.pend}:{cr:0,ep:0,pend:false};
-    if(st&&!st.auto) rows.push({mk:m,v:Number(st.v),kind:"manuel",...ai});
+    if(live&&live.real&&m>=EPA_START) rows.push({mk:m,v:live.v,kind:"reel",...ai});
+    else if(st&&!st.auto) rows.push({mk:m,v:Number(st.v),kind:"manuel",...ai});
     else if(live&&live.real) rows.push({mk:m,v:live.v,kind:"reel",...ai});
     else if(st) rows.push({mk:m,v:Number(st.v),kind:"reel",...ai});
     else rows.push({mk:m,v:null,kind:"?",cr:0,ep:0,pend:false}); }
@@ -2618,7 +2621,7 @@ function bilanChart(rows){
       gg+=`<rect x="${xb.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}"><title>${esc(mLabel(r.mk)+" · Trésorerie en banque : "+nf(r.v))}</title></rect>`;
       const same=mode==="all"&&Math.abs(tot-r.v)<1; gg+=`<text x="${(xb+bw/2).toFixed(1)}" y="${(r.v>=0?top-4:top+h+12+(same?11:0)).toFixed(1)}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="${col}">${nf(r.v)}</text>`;
       if(mode==="banque"){ const ty=(r.v>=0?top-4:top+h+12), tw=nf(r.v).length*5.4, sx0=xb+bw/2+tw/2+4, stars=[]; if(r.cr>0) stars.push(["#8A94AD","Crédit utilisé : "+nf(r.cr)]); if(r.ep>0) stars.push(["#A78BFA","Épargne utilisée : "+nf(r.ep)+(r.pend?" (provisoire)":"")]);
-        stars.forEach((st,k)=>{ gg+=`<g><title>${esc(st[1])}</title><rect x="${(sx0+k*11-3).toFixed(1)}" y="${(ty-12).toFixed(1)}" width="12" height="16" fill="transparent"/><text x="${(sx0+k*11).toFixed(1)}" y="${(ty+3).toFixed(1)}" font-size="16" font-weight="700" fill="${st[0]}">*</text></g>`; }); } }
+        stars.forEach((st,k)=>{ const sx=xb+bw/2+(k-(stars.length-1)/2)*13, sy=ty+(r.v>=0?-12:15); gg+=`<g><title>${esc(st[1])}</title><rect x="${(sx-6).toFixed(1)}" y="${(sy-12).toFixed(1)}" width="12" height="16" fill="transparent"/><text x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" text-anchor="middle" font-size="16" font-weight="700" fill="${st[0]}">*</text></g>`; }); } }
     g+=gg+"</g>"; });
   return `<div style="overflow-x:auto"><svg class="chart" viewBox="0 0 ${W} ${H}" width="${W}" style="min-width:${W}px" role="img" aria-label="Bilan de trésorerie fin de mois">${g}</svg></div>`; }
 function cagSplit(c){ const t={compte:0,epargne:0,credit:0,enveloppe:0}; if(!c) return t; const full=Number(c.tot||c.amt)||0;
