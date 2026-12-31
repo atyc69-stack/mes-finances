@@ -2590,9 +2590,7 @@ function snapBilan(){ try{ const L=bilanFin(); if(!L) return; const P=S().prefs;
 function bilanSeries(){ const now=nowMk(), yr=now.slice(0,4), L=bilanFin()||[], B=(S().prefs||{}).bilanFin||{}, rows=[], last=now;
   for(let m="2026-01";m<=last;m=addM(m,1)){ const live=L.find(x=>x.mk===m), st=B[m];
     const ai=st?{cr:Number(st.cr)||0,ep:Number(st.ep)||0,pend:!!st.pend}:{cr:0,ep:0,pend:false};
-    const liveCur=!!(live&&m===now&&m>=EPA_START&&!live.real);
-    if(liveCur) rows.push({mk:m,v:live.v,kind:"prevision",...ai});
-    else if(st&&!st.auto) rows.push({mk:m,v:Number(st.v),kind:"manuel",...ai});
+    if(st&&!st.auto) rows.push({mk:m,v:Number(st.v),kind:"manuel",...ai});
     else if(live&&live.real) rows.push({mk:m,v:live.v,kind:"reel",...ai});
     else if(st) rows.push({mk:m,v:Number(st.v),kind:"reel",...ai});
     else rows.push({mk:m,v:null,kind:"?",cr:0,ep:0,pend:false}); }
