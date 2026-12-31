@@ -817,9 +817,18 @@ function epaDetail(mk){
    +(ep.length?ep.map(o=>line(o,false)).join("")+`<div class="row" style="font-weight:600"><div class="t">Net du mois (mis de côté − repris)</div><span class="a">${sgn(tot)}</span></div>`:`<p class="muted" style="font-size:13px;margin:6px 0">Aucune opération d'épargne ce mois-ci.</p>`)
    +(ne.length?`<div style="margin-top:12px;padding:8px 12px;border:1px dashed var(--line2);border-radius:12px"><b style="font-size:13px">Pas comptés, car neutres</b><div class="muted" style="font-size:12.5px;margin:2px 0 4px">Virements entre mes comptes. Si l'un d'eux est de l'épargne pour toi, touche le crayon et change sa catégorie.</div>${ne.map(o=>line(o,true)).join("")}</div>`:"")
    +`</details>`; }
+const lkNorm=t=>String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]/g," ").split(" ").filter(w=>w.length>=4&&w!=="remb"&&w!=="rembourse"&&w!=="remboursement");
+function lkFind(o,mk){ const ws=lkNorm(o.label), res=[];
+  for(let k=0;k<=3;k++){ const m=addM(mk,-k); for(const e of opsOf(m)){ if(e.amt>=0||e.id===o.id||e.hrOf||e.sub==="Règlement carte"||kindOf(e.cat)==="neu"||e.sub==="Virements internes") continue;
+    const ew=lkNorm(e.label), name=ws.some(a=>ew.some(b=>a.slice(0,5)===b.slice(0,5))), same=Math.abs(-e.amt-o.amt)<0.005;
+    res.push({e,m,name,same,sc:(name?2:0)+(same?1:0)}); } }
+  res.sort((a,b)=>b.sc-a.sc||(b.e.d>a.e.d?1:-1)); return res.slice(0,8); }
+function lkPanel(o,mk){ if(state.lkOpen!==o.id) return ""; const L=lkFind(o,mk);
+  return `<div class="card" style="margin:4px 0 10px;padding:10px 12px"><b style="font-size:13.5px">À quelle dépense correspond ce remboursement ?</b><div class="muted" style="font-size:12px;margin:2px 0 6px">Celles qui ressemblent sont en haut. Le remboursement comptera alors sur le mois de la dépense.</div>${L.length?L.map(x=>`<div class="row" style="padding:5px 0"><div class="t"><b style="font-weight:500;font-size:13px">${esc(x.e.label)}</b><small>${esc(dFr(x.e.d).slice(0,5))}${x.name?" · même nom":""}${x.same?" · même montant":""}</small></div><span class="a" style="font-size:12.5px">${sgn(x.e.amt)}</span><button class="btn sm pri" data-act="lk-pick" data-mk="${mk}" data-id="${o.id}" data-em="${x.m}" data-eid="${x.e.id}">Rattacher</button></div>`).join(""):`<div class="muted" style="font-size:13px">Aucune dépense trouvée sur les 4 derniers mois.</div>`}<div style="margin-top:6px"><button class="btn sm" data-act="lk-cancel">Annuler</button></div></div>`; }
+function lkTag(o){ if(!o.lk) return ""; let e=null; for(const m of allMonths()){ e=opsOf(m).find(x=>x.id===o.lk); if(e) break; } return `<span class="tag okk">rattaché à ${esc(e?e.label+" · "+dFr(e.d).slice(0,5):"une dépense")}</span>`; }
 function opRow(o,mk,showDate){
   const k=kindOf(o.cat), key=mk+"|"+o.id, conf=state.confirm===key;
-  const tags=((o.wait||o.waitSav)?'<span class="tag neu">pas encore crédité</span>':"")+(o.fixed?'<span class="tag fix">fixe</span>':"")+(k==="neu"?'<span class="tag neu">neutre</span>':o.hors?'<span class="tag neu">hors budget</span>':"")+(o.av&&o.av.status==="attente"?'<span class="tag todo">avance en attente</span>':o.av?'<span class="tag okk">avance remboursée</span>':"")+(o.health==="avance"?'<span class="tag todo">avance remboursable</span>':o.health==="rembourse"?'<span class="tag todo">remboursable</span>':o.health==="rembourse_ok"?'<span class="tag okk">remboursé</span>':"")+(o.todoPaie?'<span class="tag todo">à détailler</span>':"");
+  const tags=((o.wait||o.waitSav)?'<span class="tag neu">pas encore crédité</span>':"")+(o.fixed?'<span class="tag fix">fixe</span>':"")+(k==="neu"?'<span class="tag neu">neutre</span>':o.hors?'<span class="tag neu">hors budget</span>':"")+(o.av&&o.av.status==="attente"?'<span class="tag todo">avance en attente</span>':o.av?'<span class="tag okk">avance remboursée</span>':"")+(o.health==="avance"?'<span class="tag todo">avance remboursable</span>':o.health==="rembourse"?'<span class="tag todo">remboursable</span>':o.health==="rembourse_ok"?'<span class="tag okk">remboursé</span>':"")+(o.todoPaie?'<span class="tag todo">à détailler</span>':"")+lkTag(o);
   const cls=o.amt>0?"pos":"";
   const nm=isCardLate(o), cs=cardState(o);
   const cmL=cs?mLabel(cardMk(o)).split(" ")[0].toLowerCase():"";
@@ -828,12 +837,14 @@ function opRow(o,mk,showDate){
   const tagPro=o.pro?`<span class="tag ${o.pro.status==="attente"?"todo":"okk"}">${o.pro.status==="attente"?"note de frais à recevoir · paie de "+esc(mLabel(o.pro.paie).split(" ")[0].toLowerCase()):"note de frais remboursée"}</span>`:"";
   const canSplit=o.amt<0&&k!=="neu"&&!o.pro&&!o.av&&!o.avOf&&o.sub!=="Règlement carte"&&!o.spl&&!o.split;
   const splBtn=canSplit?`<button class="btn sm pri" style="height:28px;padding:0 9px;font-size:12px" data-act="spl-open" data-mk="${mk}" data-id="${o.id}">Diviser</button>`:"";
+  const lkOk=o.amt>0&&o.cat==="ent_rbt"&&!o.hrOf&&!o.imported_x;
+  const lkRow=lkOk&&!conf&&state.lkOpen!==o.id?`<div style="flex-basis:100%;padding:0 0 6px 14px">${o.lk?`<button class="btn sm" style="height:26px;padding:0 9px;font-size:11.5px" data-act="lk-off" data-mk="${mk}" data-id="${o.id}">Détacher de la dépense</button>`:`<button class="btn sm pri" style="height:28px;padding:0 10px;font-size:12px" data-act="lk-open" data-id="${o.id}">Rattacher à une dépense</button>`}</div>`:"";
   const splTag="";
   const splUndoRow=o.spl&&!conf?`<div style="flex-basis:100%;padding:0 0 6px 14px"><button class="btn sm" style="height:26px;padding:0 9px;font-size:11.5px" data-act="spl-undo" data-mk="${mk}" data-id="${o.id}">Annuler la division</button> <small class="muted">${splSibs(o).length} lignes · total ${eur(-splTotal(o))}</small></div>`:"";
-  return `<div class="row ${nm?"nextm":""}" ${splUndoRow?'style="flex-wrap:wrap"':""}><span class="bar4" style="background:${catColor(o.cat)}"></span>
+  return `<div class="row ${nm?"nextm":""}" ${(splUndoRow||lkRow)?'style="flex-wrap:wrap"':""}><span class="bar4" style="background:${catColor(o.cat)}"></span>
    <div class="t"><b>${esc(o.label)}${tags}${splTag}</b><small${tagPro||tagNm?' style="white-space:normal;overflow:visible;text-overflow:clip"':""}>${esc(catName(o.cat))}${o.sub?" · "+esc(o.sub):""}${showDate?" · "+esc(dayLabel(o.d)):""}${o.note?" · "+esc(o.note):""}${tagPro?"<br>"+tagPro:""}${tagNm?(tagPro?" ":"<br>")+tagNm:""}</small>${splitHtml(o)}</div>
    <span class="a ${cls}" style="${k==="neu"&&!o.pro?"opacity:.55":""}">${sgn(o.amt)}</span>
-   ${cs&&!conf&&!cardSettled(cardMk(o))?dckBtn(o,mk):""}${conf?`<button class="confirm" data-act="del-op" data-mk="${mk}" data-id="${o.id}">Supprimer ?</button>`:`<button class="ibtn" data-act="edit-op" data-mk="${mk}" data-id="${o.id}" aria-label="Modifier">${ICON.edit}</button><button class="ibtn" data-act="ask" data-key="${key}" aria-label="Supprimer">${ICON.del}</button>${(o.amt>0&&o.cat==="epa"&&!o.imported&&!o.hrOf)?`<button class="ab" data-act="op-bm" data-mk="${mk}" data-id="${o.id}" title="Choisir le budget qui profite de cet argent">Budget de ${esc(mLabel(o.bm||mkOf(o.d)).split(" ")[0].toLowerCase())} · changer</button>`:""}${(o.amt>0&&!o.wait&&!o.imported&&(o.cat==="epa"||(o.cat==="neu"&&o.sub==="Virements internes")))?`<button class="ab" data-act="op-wait" data-mk="${mk}" data-id="${o.id}" title="Pas encore arrivé sur mon compte">Pas encore crédité ?</button>`:""}${splBtn}`}${splUndoRow}</div>${splitForm(o,mk)}`;
+   ${cs&&!conf&&!cardSettled(cardMk(o))?dckBtn(o,mk):""}${conf?`<button class="confirm" data-act="del-op" data-mk="${mk}" data-id="${o.id}">Supprimer ?</button>`:`<button class="ibtn" data-act="edit-op" data-mk="${mk}" data-id="${o.id}" aria-label="Modifier">${ICON.edit}</button><button class="ibtn" data-act="ask" data-key="${key}" aria-label="Supprimer">${ICON.del}</button>${(o.amt>0&&o.cat==="epa"&&!o.imported&&!o.hrOf)?`<button class="ab" data-act="op-bm" data-mk="${mk}" data-id="${o.id}" title="Choisir le budget qui profite de cet argent">Budget de ${esc(mLabel(o.bm||mkOf(o.d)).split(" ")[0].toLowerCase())} · changer</button>`:""}${(o.amt>0&&!o.wait&&!o.imported&&(o.cat==="epa"||(o.cat==="neu"&&o.sub==="Virements internes")))?`<button class="ab" data-act="op-wait" data-mk="${mk}" data-id="${o.id}" title="Pas encore arrivé sur mon compte">Pas encore crédité ?</button>`:""}${splBtn}`}${splUndoRow}${lkRow}</div>${lkPanel(o,mk)}${splitForm(o,mk)}`;
 }
 function banner(){
   let h="";
@@ -1761,7 +1772,8 @@ function vBudgetMonth(mk){
     <div class="row" style="padding:7px 0"><span class="muted" style="font-size:13px">Déjà payé</span><span class="num" style="font-size:14px">− ${eur0(BB.spent)}</span></div>
     <div class="row" style="padding:7px 0"><span class="muted" style="font-size:13px">Déjà prévu à venir<br><small>prélèvements, crédits, paiements en plusieurs fois, débits déjà saisis</small></span><span class="num" style="font-size:14px">− ${eur0(BB.todo)}</span></div>
     <div class="row" style="padding:7px 0"><span class="muted" style="font-size:13px">Plafonds utilisés<br><small style="font-size:12px;font-weight:600;color:${room>=-0.5?"#4ADE80":"var(--coral)"}">${room>=-0.5?"reste "+eur0(Math.max(0,room)):"dépassé de "+eur0(-room)}</small></span><span class="num" style="font-size:14px">${eur0(tot2)} sur ${eur0(G.totalNet)}</span></div></div>`:""}`;
-  let h=baseHtml+`<section class="card"><div class="row" style="border-top:0"><div class="t"><b style="font-weight:400" class="muted">Mes plafonds de ${esc(mLabel(mk).split(" ")[0].toLowerCase())}</b><small style="${smS}">ce que je m'autorise à dépenser${depass>0.5?" · dont "+eur0(depass)+" de dépassement global déjà constaté":""}</small></div><span class="a num" style="font-size:18px;font-weight:700">${eur0(prud)}</span></div>
+  const recapH=(LOCKED||PAST)?`<div class="row" style="border-top:0"><div class="t"><b style="font-weight:400" class="muted">Reçu sur le compte</b></div><span class="a num" style="font-size:18px;font-weight:700;color:#38BDF8">${eur0(recu)}</span></div><div class="row"><div class="t"><b style="font-weight:400" class="muted">Dépensé ce mois-ci</b></div><span class="a num" style="font-size:18px;font-weight:700">${eur0(BB.spent+BB.todo)}</span></div>`:"";
+  let h=baseHtml+`<section class="card">${recapH}<div class="row" style="${recapH?"":"border-top:0"}"><div class="t"><b style="font-weight:400" class="muted">Mes plafonds de ${esc(mLabel(mk).split(" ")[0].toLowerCase())}</b><small style="${smS}">ce que je m'autorise à dépenser${depass>0.5?" · dont "+eur0(depass)+" de dépassement global déjà constaté":""}</small></div><span class="a num" style="font-size:18px;font-weight:700">${eur0(prud)}</span></div>
    ${margesH}
    <div style="position:relative;height:10px;background:#1A2440;border-radius:9px;margin-top:6px;overflow:hidden"><i style="position:absolute;left:0;top:0;bottom:0;width:${recu>0?Math.min(100,(PAST?tot2:prud)/recu*100):0}%;background:${colP};border-radius:9px"></i></div>
    ${noteP?`<p class="muted" style="font-size:12.5px;margin:8px 0 0;${overP?"color:var(--coral)":""}">${noteP}</p>`:""}${askH}${jiH}${margeRap(mk)}</section>`;
@@ -1942,7 +1954,7 @@ function bilanFin(){ // compte juste avant la prochaine paie : mois précédent 
   const cc=S().accounts.find(a=>a.id==="cc"); if(!cc||cc.balance==null) return null;
   const m0=nowMk(), prev=addM(m0,-1), bal=accBalance(cc), out=[];
   const PAIE=["Salaire","Primes & commissions","Notes de frais","Prélèvement à la source"];
-  const realAt=(prev)=>{ const pp=opsOf(prev).filter(o=>o.acc===cc.id&&!o.card&&PAIE.includes(o.sub)&&Number(o.d.slice(8))>=25);
+  const realAt=(prev)=>{ const pp=opsOf(prev).filter(o=>o.acc===cc.id&&!o.card&&PAIE.includes(o.sub)&&o.sub!=="Notes de frais"&&Number(o.d.slice(8))>=25);
     if(!(pp.length&&paieRecue(prev))) return null; let after=0; const pe=prev+"-31";
     for(const mk of allMonths()) for(const o of opsOf(mk)){ if(mk<=prev&&!(o.card)) continue; if(o.acc!==cc.id||o.d<=cc.balanceDate&&!o.debAt&&!o.pointAt) continue;
       if(!o.card&&o.d>pe&&o.d>cc.balanceDate&&(o.sub!=="Règlement carte"||o.manualReg)&&!o.imported&&!o.inBal&&!o.wait) after+=o.amt;
@@ -2589,6 +2601,16 @@ function vGWYear(){ const now=nowMk(), yr=now.slice(0,4), B={3:[0,0],2:[0,0],1:[
 /* --- bilan de trésorerie fin de mois --- */
 function migLock(){ try{ const P=S().prefs; if(!P||P.budLockMig) return; if(nowMk()<"2026-12") return; const start=P.budStart||"2026-10"; P.budLock=P.budLock||{}; let any=false; for(let m=start;m<"2026-12";m=addM(m,1)){ if(!P.budLock[m]){ P.budLock[m]={marge:r2(budMarges(m).mR),d:todayISO(),auto:true}; any=true; } } P.budLockMig=true; saveSettings(); }catch(e){} }
 function snapBilan(){ try{ const L=bilanFin(); if(!L) return; const P=S().prefs; const B=P.bilanFin=P.bilanFin||{}; let ch=false; for(const x of L) if(x.real&&B[x.mk]==null){ B[x.mk]={v:x.v,auto:true}; ch=true; } if(ch) saveSettings(); }catch(e){} }
+function avancesDues(mk){ // avances (frais pro, avances perso, santé) déjà sorties du compte à la fin de mk et pas encore remboursées : elles comptent comme de l'argent qui va revenir
+  const end=mk+"-"+pad(lastDay(mk)); let t=0;
+  const eb=o=>o.card?cardMk(o):mkOf(o.d), LKS={};
+  for(const m of allMonths()) for(const r of opsOf(m)) if(r.lk&&r.amt>0) (LKS[r.lk]=LKS[r.lk]||[]).push(r);
+  for(const m of allMonths()) for(const o of opsOf(m)){ if(o.acc!=="cc"||o.amt>=0||eb(o)>mk) continue;
+    if(o.pro&&Number(o.pro.remb||0)>0){ const exp=Number(o.pro.remb), rd=o.pro.recvD||(o.pro.status==="recu"&&o.pro.paie?(o.pro.paie+"-"+pad(lastDay(o.pro.paie))):null), got=(o.pro.status==="recu"&&rd&&rd<=end)?exp:0; t+=Math.max(0,exp-got); }
+    else if(o.av&&Number(o.av.remb||0)>0){ const exp=Number(o.av.remb), rd=o.av.recvD||null, got=(o.av.status==="recu"&&rd&&rd<=end)?exp:0; t+=Math.max(0,exp-got); }
+    else if(LKS[o.id]){ const got=LKS[o.id].filter(r=>eb(r)<=mk).reduce((a,r)=>a+r.amt,0); t+=Math.max(0,r2(-o.amt-got)); }
+    else if(o.health==="avance"||(o.health==="rembourse_ok"&&o.hr&&o.hr.length)){ const got=r2((o.hr||[]).filter(p=>p.d<=end).reduce((a,p)=>a+p.amt,0)), tot=-o.amt-(o.health==="rembourse_ok"?(Number(o.hnet)||0):0); t+=Math.max(0,r2(tot-got)); } }
+  return r2(t); }
 function bilanSeries(){ const now=nowMk(), yr=now.slice(0,4), L=bilanFin()||[], B=(S().prefs||{}).bilanFin||{}, rows=[], last=now;
   for(let m="2026-01";m<=last;m=addM(m,1)){ const live=L.find(x=>x.mk===m), st=B[m];
     const ai=st?{cr:Number(st.cr)||0,ep:Number(st.ep)||0,pend:!!st.pend}:{cr:0,ep:0,pend:false};
@@ -2600,6 +2622,7 @@ function bilanSeries(){ const now=nowMk(), yr=now.slice(0,4), L=bilanFin()||[], 
   // Dès novembre, l'épargne piochée = « Repris sur mon épargne » du budget (net de ce que tu as remis). Définitif quand le budget est verrouillé.
   const LK=(S().prefs||{}).budLock||{};
   for(const r of rows){ r.crG=r.cr; r.epG=r.ep; r.pendG=r.pend; r.off=0; r.remis=0; r.auto=false; if(r.v==null) continue;
+    if(r.mk>=EPA_START&&r.kind==="reel"){ try{ r.adv=avancesDues(r.mk); r.v=r2(r.v+r.adv); }catch(e){} }
     if(r.mk>=EPA_START){ let BB=null; try{ BB=budBilan(r.mk); }catch(e){} if(BB){ r.ep=r2(BB.repris); r.auto=true; r.pend=!LK[r.mk]; r.remis=r2(budgetOps(r.mk).filter(o=>kindOf(o.cat)==="epa"&&o.restit>0).reduce((a,o)=>a+o.restit,0)); } } }
   return rows; }
 function bilanChart(rows){
@@ -2685,7 +2708,7 @@ function bilanTresoHtml(){ const rows=bilanSeries(); if(!rows.length) return "";
        const good=net>=1&&(!use.length||dS>=1), tail=net>=1?` Au total, tu as gagné <b>${nf(net)}</b>.`:net<=-1?` Au total, tu as perdu <b>${nf(-net)}</b>.`:" Au total, c'est neutre.";
        return good?box("#4ADE80","74,222,128",head+tail):box("#FF7A6B","255,122,107",head.replace("🎉 ","")+tail); }
      if(dB<1) return "";
-     if(!use.length) return box("#4ADE80","74,222,128",`🎉 Tu as amélioré de <b>${nf(dB)}</b> ta trésorerie en banque par rapport au mois ${de}.${c.remis>=1?` Tu avais repris <b>${nf(c.remis)}</b> sur ton épargne, tu les as remis.`:""}`);
+     if(!use.length) return box("#4ADE80","74,222,128",`🎉 Ta trésorerie en banque s'est améliorée de <b>${nf(dB)}</b> depuis le mois ${de}.${c.remis>=1?` En plus, tu as remis les <b>${nf(c.remis)}</b> que tu avais repris sur ton épargne.`:""}`);
      const base=`Tu as amélioré de <b>${nf(dB)}</b> ta trésorerie en banque par rapport au mois ${de}, en utilisant ${use.join(" et ")}.`;
      return dS>=1?box("#4ADE80","74,222,128",`🎉 ${base} Sans cette aide, tu l'aurais quand même améliorée de <b>${nf(dS)}</b>.`):box("#FF7A6B","255,122,107",`${base} Sans cette aide, ta trésorerie aurait ${dS<=-1?"reculé de <b>"+nf(-dS)+"</b>":"stagné"}.`); })()}
    <div style="display:flex;gap:6px;margin:6px 0 8px">${btn("all","Tout voir")}${btn("sans","Sans aide")}${btn("banque","En banque")}</div>${bilanChart(rows)}
@@ -3241,6 +3264,10 @@ document.addEventListener("click",e=>{
     case "op-bank": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ splFlag(o,"bank"); Store.saveMonth(t.dataset.mk); render(); toast("Notée : vue à ta banque"); } break; }
     case "op-bank-undo": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ delete o.bank; Store.saveMonth(t.dataset.mk); render(); } break; }
     case "health-ok": state.hrOpen=t.dataset.id; state.hrFull=true; state.hrEditPart=null; render(); break;
+    case "lk-open": state.lkOpen=t.dataset.id; render(); break;
+    case "lk-cancel": state.lkOpen=null; render(); break;
+    case "lk-pick": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ o.lk=t.dataset.eid; o.lkm=t.dataset.em; Store.saveMonth(t.dataset.mk); } state.lkOpen=null; render(); toast("Remboursement rattaché"); break; }
+    case "lk-off": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ delete o.lk; delete o.lkm; Store.saveMonth(t.dataset.mk); } render(); toast("Rattachement retiré"); break; }
     case "hr-open": state.hrOpen=t.dataset.id; state.hrFull=false; state.hrEditPart=null; render(); break;
     case "hr-edit": state.hrOpen=t.dataset.id; state.hrFull=false; state.hrEditPart=t.dataset.p; render(); break;
     case "hr-del": { const o=opsOf(t.dataset.mk).find(x=>x.id===t.dataset.id); if(o){ hrRemove(o,t.dataset.mk,t.dataset.p); render(); toast("Remboursement retiré"); } break; }
