@@ -2562,9 +2562,10 @@ function vGWYear(){ const now=nowMk(), yr=now.slice(0,4), B={3:[0,0],2:[0,0],1:[
   if(miss.length) h+=`<div class="muted" style="font-size:12.5px;margin:10px 0 4px">Il reste des lignes sans note. Touche un mois pour les noter :</div><div class="ychips">${miss.map(([m,n])=>`<button class="mchip" data-act="gw-goto" data-mk="${m}">${esc(mShort(m))} · ${n}</button>`).join("")}</div>`;
   return h+`</section>`; }
 /* --- bilan de trésorerie fin de mois --- */
+function migLock(){ try{ const P=S().prefs; if(!P||P.budLockMig) return; if(nowMk()<"2026-12") return; const start=P.budStart||"2026-10"; P.budLock=P.budLock||{}; let any=false; for(let m=start;m<"2026-12";m=addM(m,1)){ if(!P.budLock[m]){ P.budLock[m]={marge:r2(budMarges(m).mR),d:todayISO(),auto:true}; any=true; } } P.budLockMig=true; saveSettings(); }catch(e){} }
 function snapBilan(){ try{ const L=bilanFin(); if(!L) return; const P=S().prefs; const B=P.bilanFin=P.bilanFin||{}; let ch=false; for(const x of L) if(x.real&&B[x.mk]==null){ B[x.mk]={v:x.v,auto:true}; ch=true; } if(ch) saveSettings(); }catch(e){} }
 function bilanSeries(){ const now=nowMk(), yr=now.slice(0,4), L=bilanFin()||[], B=(S().prefs||{}).bilanFin||{}, rows=[], last=now;
-  for(let m=yr+"-01";m<=last;m=addM(m,1)){ const live=L.find(x=>x.mk===m), st=B[m];
+  for(let m="2026-01";m<=last;m=addM(m,1)){ const live=L.find(x=>x.mk===m), st=B[m];
     const ai=st?{cr:Number(st.cr)||0,ep:Number(st.ep)||0,pend:!!st.pend}:{cr:0,ep:0,pend:false};
     if(st&&!st.auto) rows.push({mk:m,v:Number(st.v),kind:"manuel",...ai});
     else if(live&&live.real) rows.push({mk:m,v:live.v,kind:"reel",...ai});
@@ -2642,10 +2643,18 @@ function bilanTresoHtml(){ const rows=bilanSeries(); if(!rows.length) return "";
    <tr><td style="${tl}">Évolution en %</td>${cell((r,i)=>evo(bv[i],i?bv[i-1]:null)[1])}</tr></tbody></table></div>`;
   const det=!!state.tresoDet;
   return `<section class="card"><div class="ch"><h2>Bilan de trésorerie fin de mois${qb("treso")}</h2><span class="s">depuis janvier</span></div>${hb("treso","Pour chaque mois : le solde de ta banque le dernier jour, moins tout ce que Synovo t'a versé ce mois-là (la paie compte pour le mois suivant). La barre de gauche, « sans aide », ajoute en gris ce qui est venu d'un crédit et en violet ce que tu as pioché dans ton épargne : sans ces aides, voilà où tu en serais. La barre de droite est ce qu'il y a vraiment en banque. Touche un mois pour saisir ou corriger ses chiffres.")}
-   ${(()=>{ const k=rows.filter(r=>r.v!=null); if(k.length<2) return ""; const c=k[k.length-1], p=k[k.length-2]; if(addM(p.mk,1)!==c.mk) return ""; const mp=mn(p.mk).toLowerCase(), de=/^[aeiouéèàô]/i.test(mp)?"d'"+mp:"de "+mp, dB=r2(c.v-p.v); if(dB<1) return "";
+   ${(()=>{ const k=rows.filter(r=>r.v!=null); if(k.length<2) return ""; const c=k[k.length-1], p=k[k.length-2]; if(addM(p.mk,1)!==c.mk) return ""; const mp=mn(p.mk).toLowerCase(), de=/^[aeiouéèàô]/i.test(mp)?"d'"+mp:"de "+mp, dB=r2(c.v-p.v);
      const use=[]; if(c.ep>0) use.push("de l'épargne"); if(c.cr>0) use.push("de la dette"); const dS=r2(sa(c)-sa(p));
-     const open=c.pend||(c.mk===nowMk()&&!((S().prefs||{}).budLock||{})[c.mk]), prov=open?`<div style="margin-top:4px;font-size:11.5px;color:#9AA6C4">Provisoire : ton budget n'est pas encore clôturé et ta cagnotte n'est pas décidée, ce chiffre peut encore changer.</div>`:"";
+     const open=c.pend||!((S().prefs||{}).budLock||{})[c.mk], prov=open?`<div style="margin-top:4px;font-size:11.5px;color:#9AA6C4">Provisoire : ton budget n'est pas encore clôturé et ta cagnotte n'est pas décidée, ce chiffre peut encore changer.</div>`:"";
      const box=(col,rgb,t)=>`<div style="margin:6px 0 8px;padding:9px 12px;border:1px solid rgba(${rgb},.5);background:rgba(${rgb},.07);border-radius:12px;font-size:13px;line-height:1.5"><div style="color:${col}">${t}</div>${prov}</div>`;
+     // cagnotte mise de côté pendant ce mois (virement décidé ce mois-là)
+     let saved=0, cm=null; const types=new Set(); for(const [m,ch] of Object.entries((S().prefs||{}).cagChoix||{})){ if(!ch||!ch.parts||!ch.d||ch.d.slice(0,7)!==c.mk) continue; for(const q of ch.parts){ const v=Number(q.amt)||0; if(v>0&&["epargne","credit","enveloppe"].includes(q.k)){ saved+=v; cm=m; types.add(q.k==="epargne"?"épargne":q.k==="credit"?"remboursement de crédit":"enveloppe"); } } } saved=r2(saved);
+     const aid=use.length?`, en utilisant ${use.join(" et ")}`:"";
+     if(saved>=1){ const net=r2(dB+saved), tl=[...types].join(" et "), cmx=mn(cm).toLowerCase(), ct=`ta cagnotte ${/^[aeiouéèàô]/i.test(cmx)?"d'":"de "}${cmx}`;
+       const head=dB>=1?`🎉 Tu as amélioré de <b>${nf(dB)}</b> ta trésorerie en banque par rapport au mois ${de}${aid}, et en plus tu as mis de côté <b>${nf(saved)}</b> avec ${ct} (${tl}).`:dB<=-1?`Ta trésorerie en banque a baissé de <b>${nf(-dB)}</b> par rapport au mois ${de}${aid}, mais tu as mis de côté <b>${nf(saved)}</b> avec ${ct} (${tl}).`:`Ta trésorerie en banque est stable par rapport au mois ${de}${aid}, et tu as mis de côté <b>${nf(saved)}</b> avec ${ct} (${tl}).`;
+       const good=net>=1&&(!use.length||dS>=1), tail=net>=1?` Au total, tu as gagné <b>${nf(net)}</b>.`:net<=-1?` Au total, tu as perdu <b>${nf(-net)}</b>.`:" Au total, c'est neutre.";
+       return good?box("#4ADE80","74,222,128",head+tail):box("#FF7A6B","255,122,107",head.replace("🎉 ","")+tail); }
+     if(dB<1) return "";
      if(!use.length) return box("#4ADE80","74,222,128",`🎉 Tu as amélioré de <b>${nf(dB)}</b> ta trésorerie en banque par rapport au mois ${de}.`);
      const base=`Tu as amélioré de <b>${nf(dB)}</b> ta trésorerie en banque par rapport au mois ${de}, en utilisant ${use.join(" et ")}.`;
      return dS>=1?box("#4ADE80","74,222,128",`🎉 ${base} Sans cette aide, tu l'aurais quand même améliorée de <b>${nf(dS)}</b>.`):box("#FF7A6B","255,122,107",`${base} Sans cette aide, ta trésorerie aurait ${dS<=-1?"reculé de <b>"+nf(-dS)+"</b>":"stagné"}.`); })()}
@@ -2671,7 +2680,7 @@ function vFondsAnnee(){ const F=fondsRing(), start=S().prefs.budStart||"2026-10"
 function cagBlockHtml(){ return `<section class="card"><div class="ch"><h2>Qu'ai-je fait de ma cagnotte ?${qb("cagan")}</h2><span class="s">depuis octobre 2026</span></div>${hb("cagan","La cagnotte, c'est ce qui reste d'un mois une fois tout payé. Ici tu vois, depuis octobre 2026, ce que tu en as fait : laissé sur le compte, mis en épargne, utilisé pour rembourser un crédit plus vite, ou rangé dans une enveloppe (Noël, vacances…).")}${cagChart()}</section>`; }
 /* --- cagnotte --- */
 function cagInfo(){ const P=S().prefs||{}, now=nowMk(), pm=addM(now,-1), CC=P.cagChoix||{}, LK=(P.budLock||{})[now]; let r=null;
-  if(pm>=(P.budStart||"2026-10")){ const B=budBilan(pm); if(B&&B.recu>0) r={mk:pm,amt:r2(B.recu-B.spent),recu:B.recu,spent:B.spent,ch:CC[pm]||null}; }
+  if(pm>=(P.budStart||"2026-10")&&(P.budLock||{})[pm]){ const B=budBilan(pm); if(B&&B.recu>0) r={mk:pm,amt:r2(B.recu-B.spent),recu:B.recu,spent:B.spent,ch:CC[pm]||null}; }
   if(LK&&(!r||r.ch||r.amt<=0.5)){ const B=budBilan(now); if(B&&B.recu>0) return {mk:now,amt:Math.max(0,r2(LK.marge)),recu:B.recu,spent:B.spent,ch:CC[now]||null,locked:true}; }
   return r; }
 function cagSectionHtml(){ const C=cagInfo(), mn=m=>mLabel(m).split(" ")[0].toLowerCase(); const dm=n=>/^[aeiouéèàô]/i.test(n)?"d'"+n:"de "+n;
@@ -2711,7 +2720,8 @@ function homeVictoires(){ const now=nowMk(), pm=addM(now,-1), since=S().prefs.bu
   return `<section class="card" style="border-color:rgba(250,204,21,.4)"><div class="ch"><h2>Victoires de ${esc(mn(now))} 🏆${qb("vict")}</h2></div>${hb("vict","Ce que tu as réussi ce mois-ci : un crédit terminé, un abonnement arrêté, un budget tenu ou une cagnotte à répartir. Ces lignes n'apparaissent que si elles existent.")}
    ${L.map(x=>`<div class="row" style="padding:7px 0"><div class="t" style="white-space:normal"><b style="font-weight:500;white-space:normal">${x[0]} ${x[1]}</b></div><span class="a num" style="color:#4ADE80;white-space:nowrap;font-size:13px">${x[2]}</span></div>`).join("")}
    ${mon>0.5?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Économisé ce mois : <b class="num" style="color:var(--ink)">${eur(mon)}</b> · <b class="num" style="color:var(--ink)">${eur0(sav)}</b> depuis octobre 2026</p>`:""}</section>`; }
-function homeReminders(){ let h=""; const mn=m=>mLabel(m).split(" ")[0].toLowerCase(), m0=nowMk(), pm=addM(m0,-1);
+function homeReminders(){ if(!state.migDone){ state.migDone=true; migLock(); } let h=""; const mn=m=>mLabel(m).split(" ")[0].toLowerCase(), m0=nowMk(), pm=addM(m0,-1);
+  { const P=S().prefs||{}; if(P.budLockMig&&pm>=(P.budStart||"2026-10")&&!(P.budLock||{})[pm]) h+=`<section class="card" style="border-color:rgba(250,204,21,.55)"><div style="font-weight:700;font-size:15px">🔒 ${esc(mn(pm).charAt(0).toUpperCase()+mn(pm).slice(1))} n'est pas encore verrouillé</div><div class="muted" style="font-size:13px;margin-top:6px;line-height:1.5">Avant de passer à ${esc(mn(m0))}, vérifie que tu n'as rien oublié en ${esc(mn(pm))} : achats, prélèvements, remboursements. Une fois verrouillé, le mois est terminé et ta cagnotte peut être calculée.</div><div class="toolbar" style="margin-top:10px;flex-wrap:nowrap"><button class="btn" style="flex:1" data-goto="ops" data-bm="${pm}">Je vérifie d'abord</button><button class="btn pri" style="flex:1" data-act="bud-lock" data-mk="${pm}">🔒 Verrouiller ${esc(mn(pm))}</button></div><div class="muted" style="font-size:11.5px;margin-top:8px">Tu pourras toujours déverrouiller si tu oublies quelque chose.</div></section>`; }
   const C=cagInfo(); if(C&&C.amt>0.5&&!C.ch) h+=`<section class="card click" data-act="goto-strat" style="border-color:rgba(255,184,107,.45);background:rgba(255,184,107,.08)"><div style="font-size:14.5px"><b>💰 Cagnotte de ${esc(mn(C.mk))}</b> : <b class="num">${eur(C.amt)}</b></div><div class="muted" style="font-size:12.5px;margin-top:2px">Tu n'as pas encore choisi quoi en faire.</div><div style="margin-top:6px;color:var(--amber);font-size:13px;font-weight:600">Choisir ›</div></section>`;
   const a0=gwUnnoted(m0), a1=gwUnnoted(pm), n=a0+a1;
   if(n>0){ const tgt=a1>=a0?pm:m0, parts=(a1&&a0)?[a1+" en "+mn(pm),a0+" en "+mn(m0)].join(", ")+". ":"";
@@ -2719,7 +2729,7 @@ function homeReminders(){ let h=""; const mn=m=>mLabel(m).split(" ")[0].toLowerC
   return h; }
 function vAnalyse(){
   const mk=state.month, t=totals(mk), start=S().prefs.startMonth||allMonths()[0]||mk, seg=state.anaSeg==="annee"?"annee":"mois";
-  if(!state.snapDone){ state.snapDone=true; snapBilan(); }
+  if(!state.snapDone){ state.snapDone=true; snapBilan(); migLock(); }
   let h=banner();
   h+=`<div class="seg" role="tablist"><button class="${seg==="mois"?"on":""}" data-act="ana-seg" data-v="mois">Analyse du mois</button><button class="${seg==="annee"?"on":""}" data-act="ana-seg" data-v="annee">Analyse de l'année</button></div>`;
   if(seg==="mois"){
