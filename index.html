@@ -350,7 +350,7 @@ const Store = {
   listen(onReady){
     let gotS=false, gotM=false;
     const done=()=>{ if(gotS&&gotM) onReady(); };
-    this.ref.onSnapshot(snap=>{ state.settings=snap.exists?snap.data():null; gotS=true; done(); if(state.ready){ Undo.init(); render(); } }, e=>toast("Lecture impossible : "+e.message));
+    this.ref.onSnapshot(snap=>{ state.settings=snap.exists?snap.data():null; try{ this.srv=snap.exists?clone(snap.data()):null; }catch(e){ this.srv=null; } gotS=true; done(); if(state.ready){ Undo.init(); render(); } }, e=>toast("Lecture impossible : "+e.message));
     this.ref.collection("months").onSnapshot(q=>{ const m={}; q.forEach(d=>{ m[d.id]=(d.data().items)||[]; }); state.months=m; gotM=true; done(); if(state.ready){ Undo.init(); render(); } }, e=>toast("Lecture impossible : "+e.message));
   },
   queue:Promise.resolve(),
@@ -359,7 +359,16 @@ const Store = {
     Undo.rec("s");
     const s=clone(state.settings);
     if(this.mode==="local"){ try{ localStorage.setItem("mf_settings",JSON.stringify(s)); }catch(e){ toast("Stockage local plein"); } return; }
-    this.run(()=>this.ref.set(s));
+    // On n'écrit que les réglages que CET appareil a vraiment modifiés (jamais tout le bloc d'un coup) : un appareil qui a une vieille copie n'écrase plus le reste.
+    const base=this.srv, J=JSON.stringify, FP=firebase.firestore.FieldPath, DEL=firebase.firestore.FieldValue.delete();
+    if(!base){ this.run(async()=>{ await this.ref.set(s); this.srv=clone(s); }); return; }
+    const args=[], mark=(path,v)=>{ args.push(new FP(...path),v); };
+    for(const k of new Set([...Object.keys(base),...Object.keys(s)])){
+      if(k==="prefs"){ const bp=base.prefs||{}, sp=s.prefs||{};
+        for(const pk of new Set([...Object.keys(bp),...Object.keys(sp)])){ if(J(bp[pk])!==J(sp[pk])) mark(["prefs",pk],pk in sp&&sp[pk]!==undefined?sp[pk]:DEL); } }
+      else if(J(base[k])!==J(s[k])) mark([k],k in s&&s[k]!==undefined?s[k]:DEL); }
+    if(!args.length) return;
+    this.run(async()=>{ await this.ref.update(...args); this.srv=clone(s); });
   },
   saveMonth(mk){
     Undo.rec("m",mk);
@@ -370,7 +379,7 @@ const Store = {
   async replaceAll(settings, months){
     state.settings=settings; state.months=months;
     if(this.mode==="local"){ localStorage.setItem("mf_settings",JSON.stringify(settings)); localStorage.setItem("mf_months",JSON.stringify(months)); return; }
-    await this.ref.set(clone(settings));
+    await this.ref.set(clone(settings)); this.srv=clone(settings);
     const col=this.ref.collection("months");
     const old=await col.get();
     for(const d of old.docs){ if(!months[d.id]) await d.ref.delete(); }
@@ -2605,7 +2614,11 @@ function avancesDues(mk){ // avances (frais pro, avances perso, santé) déjà s
   const end=mk+"-"+pad(lastDay(mk)); let t=0;
   const eb=o=>o.card?cardMk(o):mkOf(o.d), LKS={};
   for(const m of allMonths()) for(const r of opsOf(m)) if(r.lk&&r.amt>0) (LKS[r.lk]=LKS[r.lk]||[]).push(r);
-  for(const m of allMonths()) for(const o of opsOf(m)){ if(o.acc!=="cc"||o.amt>=0||eb(o)>mk) continue;
+  for(const m of allMonths()) for(const o of opsOf(m)){
+    if(o.acc==="cc"&&o.amt<0&&eb(o)>mk){ // remboursé avant que la carte soit débitée : cet argent appartient au mois du débit, on le retire de ce mois-ci
+      if(o.hr&&o.hr.length) t-=r2(o.hr.filter(p=>p.d<=end).reduce((a,p)=>a+p.amt,0));
+      else if(LKS[o.id]) t-=r2(LKS[o.id].filter(r=>eb(r)<=mk).reduce((a,r)=>a+r.amt,0)); }
+    if(o.acc!=="cc"||o.amt>=0||eb(o)>mk) continue;
     if(o.pro&&Number(o.pro.remb||0)>0){ const exp=Number(o.pro.remb), rd=o.pro.recvD||(o.pro.status==="recu"&&o.pro.paie?(o.pro.paie+"-"+pad(lastDay(o.pro.paie))):null), got=(o.pro.status==="recu"&&rd&&rd<=end)?exp:0; t+=Math.max(0,exp-got); }
     else if(o.av&&Number(o.av.remb||0)>0){ const exp=Number(o.av.remb), rd=o.av.recvD||null, got=(o.av.status==="recu"&&rd&&rd<=end)?exp:0; t+=Math.max(0,exp-got); }
     else if(LKS[o.id]){ const got=LKS[o.id].filter(r=>eb(r)<=mk).reduce((a,r)=>a+r.amt,0); t+=Math.max(0,r2(-o.amt-got)); }
